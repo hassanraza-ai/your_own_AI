@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Training studio</title>
-<link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
-<body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><span class="local"><b></b> Local runtime</span></div></header>
+<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="app.js" defer></script></head>
+<body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span class="local"><b></b> Local runtime</span></nav></div></header>
 <main class="shell"><div class="mast"><div><p class="eyebrow">Language model workspace</p><h1>Training studio<span>.</span></h1>
 <p class="intro">Train a small transformer on your text, then try it and take the model with you.</p></div>
 <button id="open" class="secondary">Import model ↗</button><input id="modelFile" hidden type="file" accept=".json,application/json"></div>
@@ -10,14 +10,23 @@
 <section><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link">Use sample</button></div>
 <label id="drop" class="drop" for="file"><span class="uploadIcon" aria-hidden="true">↑</span><strong>Choose a text file</strong><small>or drop it here · UTF-8 .txt · up to 2 MiB</small></label><input id="file" class="fileinput" type="file" accept="text/plain,.txt">
 <label class="field" for="corpus">Corpus <span id="chars">0 characters</span></label><textarea id="corpus" rows="5" placeholder="Paste your training text here…" spellcheck="false"></textarea>
-<div class="controls"><div><label for="steps">Training duration</label><select id="steps"><option value="100">Quick · 100 steps</option><option value="300" selected>Standard · 300 steps</option><option value="1000">Extended · 1,000 steps</option></select></div><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div></section>
+</section>
+<section class="setup"><div class="cardhead"><div><p class="eyebrow">Configuration</p><h2>Training setup</h2></div><a class="help" href="wiki.html#training" target="_blank" rel="noopener">Settings guide ↗</a></div>
+<fieldset id="settingsPanel"><label for="preset">Training template</label><select id="preset" aria-describedby="presetHint"></select><p class="hint" id="presetHint"></p>
+<details id="advanced"><summary>Customize training settings</summary><h3>Optimization</h3><div id="optimizerFields" class="fields"></div><h3>Architecture</h3><div id="architectureFields" class="fields"></div></details></fieldset>
+<div class="controls actions"><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div></section>
 <section><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
-<label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
-<div class="controls"><div><label for="temperature">Sampling</label><select id="temperature"><option value="0">Greedy · deterministic</option><option value="0.7" selected>Balanced · 0.7</option><option value="1">Varied · 1.0</option></select></div><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre></section>
+<p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
+<div class="genhead"><h3>Generation settings</h3><a class="help" href="wiki.html#sampling" target="_blank" rel="noopener">Sampling guide ↗</a></div>
+<fieldset id="samplingFields" class="fields"></fieldset><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre></section>
 </div><aside><section class="monitor"><div class="cardhead"><div><p class="eyebrow">Session</p><h2>Training monitor</h2></div><span class="signal" aria-hidden="true">▂▄▆</span></div>
 <div class="monitorbody"><div class="stateline"><strong id="status" role="status">Idle</strong><span id="progressText">0 steps</span></div><progress id="bar" max="100" value="0" aria-label="Training progress"></progress>
 <div class="metrics"><div>Training loss<strong id="loss">—</strong></div><div>Validation loss<strong id="val">—</strong></div></div>
 <canvas id="chart" width="560" height="180" aria-label="Validation loss by training step"></canvas><div class="legend"><b></b> Validation loss</div></div></section>
-<section class="spec"><p class="eyebrow">Model architecture</p><h2>Causal transformer</h2><dl><div><dt>Decoder blocks</dt><dd>2</dd></div><div><dt>Attention heads</dt><dd>2</dd></div><div><dt>Context window</dt><dd>24 characters</dd></div><div><dt>Validation split</dt><dd>10%</dd></div></dl>
+<section class="spec"><p class="eyebrow">Next training run</p><h2 id="planTitle">Balanced</h2><dl>
+<div><dt>Training steps</dt><dd id="planSteps"></dd></div>
+<div><dt>Decoder blocks / heads</dt><dd id="planLayers"></dd></div>
+<div><dt>Context window</dt><dd id="planContext"></dd></div>
+<div><dt>Validation share</dt><dd id="planSplit"></dd></div></dl>
 <p>Your text and weights stay in this browser. Save the model before closing the tab.</p></section></aside></div>
 <p id="notice" role="alert" hidden></p></main></body></html>

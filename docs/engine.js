@@ -1,5 +1,4 @@
 /* A small, pre-normalized decoder with learned absolute positions. */
-const CONFIG = Object.freeze({context: 24, width: 32, heads: 2, layers: 2, expansion: 2});
 const FORMAT = "your-own-ai.transformer.v1";
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 let modelSerial = 0;
@@ -12,11 +11,13 @@ function randomSource(seed) {
   };
 }
 
-function prepare(text) {
+function prepare(text, validationPercent = FIELDS.validationPercent.default, context = CONFIG.context) {
   if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) throw Error("Choose a corpus under 2 MiB.");
   const chars = Array.from(text.replace(/\r\n?/g, "\n"));
   if (chars.length < 512) throw Error("Add at least 512 characters so there is enough text to train and validate.");
-  const split = Math.floor(chars.length * 0.9);
+  const split = Math.floor(chars.length * (100-validationPercent)/100);
+  if (chars.length - split <= context || split <= context)
+    throw Error("Each split needs at least " + (context+1) + " characters. Add text, shorten the context, or raise the validation share.");
   const vocab = [...new Set(chars.slice(0, split))];
   if (vocab.length < 2) throw Error("Include at least two distinct training characters.");
   if (vocab.length > 2048) throw Error("This trainer supports up to 2,048 distinct training characters.");
@@ -26,7 +27,8 @@ function prepare(text) {
 }
 
 class Transformer {
-  constructor(vocab, values, rng = Math.random) {
+  constructor(vocab, values, rng = Math.random, config = CONFIG) {
+    this.config = config;
     this.vocab = vocab;
     this.size = vocab.length + 1;
     this.weights = {};
@@ -48,7 +50,7 @@ class Transformer {
         return tf.variable(t, true, scope + "/" + name);
       });
     };
-    const {width:d,context:t,layers,expansion} = CONFIG;
+    const {width:d,context:t,layers,expansion} = this.config;
     try {
       add("tokens",[this.size,d]); add("positions",[t,d]);
       for (let i=0; i<layers; i++) {
@@ -66,7 +68,7 @@ class Transformer {
   forward(tokens) {
     const w = this.weights;
     const [b,t] = tokens.shape;
-    const {width:d,heads:h,layers} = CONFIG;
+    const {width:d,heads:h,layers} = this.config;
     const project = (x,m) => x.reshape([-1,m.shape[0]]).matMul(m).reshape([b,t,m.shape[1]]);
     const norm = (x,gain,bias) => {
       const {mean,variance} = tf.moments(x,-1,true);
@@ -92,7 +94,7 @@ class Transformer {
   }
 
   loss(data, offsets) {
-    const t = CONFIG.context;
+    const t = this.config.context;
     const read = delta => tf.tensor2d(Int32Array.from({length:offsets.length*t},
       (_,i) => data[offsets[Math.floor(i/t)] + i%t + delta]),[offsets.length,t],"int32");
     const logits = this.forward(read(0)).reshape([-1,this.size]);
@@ -101,21 +103,25 @@ class Transformer {
 
   dispose() { Object.values(this.weights).forEach(v => v.dispose()); }
 
-  generate(prompt,count,temperature,rng = Math.random) {
+  generate(prompt,count,temperature,rng = Math.random,topK = 0) {
     const ids = new Map(this.vocab.map((c,i) => [c,i+1]));
     const tokens = Array.from(prompt, c => ids.get(c) ?? 0);
     if (!tokens.length) throw Error("Enter a prompt to start generation.");
     let result = prompt;
     for (let i=0; i<count; i++) {
-      const window = tokens.slice(-CONFIG.context);
+      const window = tokens.slice(-this.config.context);
       const logits = tf.tidy(() => this.forward(tf.tensor2d(window,[1,window.length],"int32"))
         .slice([0,window.length-1,1],[1,1,this.vocab.length]).dataSync());
       let id = logits.indexOf(Math.max(...logits));
       if (temperature > 0) {
         const peak = logits[id];
         const probs = logits.map(n => Math.exp((n-peak)/temperature));
+        if (topK > 0 && topK < logits.length) {
+          const ranked = Array.from(logits.keys()).sort((a,b) => logits[b]-logits[a]);
+          for (const excluded of ranked.slice(topK)) probs[excluded] = 0;
+        }
         let draw = rng()*probs.reduce((sum,n) => sum+n,0);
-        for (let j=0; j<probs.length; j++) { draw -= probs[j]; if (draw <= 0) { id=j; break; } }
+        for (let j=0; j<probs.length; j++) { draw -= probs[j]; if (draw < 0) { id=j; break; } }
       }
       tokens.push(id+1); result += this.vocab[id];
     }
@@ -124,10 +130,11 @@ class Transformer {
 }
 
 function restore(bundle) {
-  if (bundle?.format !== FORMAT || !Object.entries(CONFIG).every(([k,v]) => bundle.config?.[k] === v)
+  if (bundle?.format !== FORMAT || bundle.config?.expansion !== CONFIG.expansion
       || !Array.isArray(bundle.vocab) || bundle.vocab.length < 2 || bundle.vocab.length > 2048
       || !bundle.vocab.every(c => typeof c === "string" && Array.from(c).length === 1)
       || new Set(bundle.vocab).size !== bundle.vocab.length || !bundle.weights || typeof bundle.weights !== "object")
     throw Error("Choose a model JSON exported by this studio.");
-  return new Transformer(bundle.vocab,bundle.weights);
+  const config = {...checkedValues(ARCH_KEYS,bundle.config), expansion:CONFIG.expansion};
+  return new Transformer(bundle.vocab,bundle.weights,Math.random,config);
 }

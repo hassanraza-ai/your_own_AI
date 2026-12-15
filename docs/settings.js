@@ -1,0 +1,44 @@
+// Both the form and the training worker use these limits and defaults.
+const FIELDS = {
+  steps: {label:"Training steps", min:10, max:2000, default:300},
+  batchSize: {label:"Batch size", choices:[1,2,4,8], default:4},
+  learningRate: {label:"Learning rate", min:0.0001, max:0.02, decimal:true, default:0.003},
+  validationPercent: {label:"Validation share (%)", min:5, max:30, default:10},
+  seed: {label:"Training seed", min:0, max:2147483647, default:42},
+  context: {label:"Context (characters)", choices:[8,16,24,32,48,64], default:24},
+  width: {label:"Embedding width", choices:[16,32,48,64], default:32},
+  heads: {label:"Attention heads", choices:[1,2,4], default:2},
+  layers: {label:"Decoder blocks", choices:[1,2,3], default:2},
+  temperature: {label:"Temperature", min:0, max:2, decimal:true, default:0.7},
+  count: {label:"New characters", min:1, max:512, default:96},
+  topK: {label:"Top-k (0 = all)", min:0, max:2048, default:0}
+};
+const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed"];
+const ARCH_KEYS = ["context","width","heads","layers"];
+const TRAIN_KEYS = [...OPTIMIZER_KEYS,...ARCH_KEYS];
+const GENERATION_KEYS = ["temperature","count","topK"];
+const defaultsFor = keys => Object.fromEntries(keys.map(k => [k,FIELDS[k].default]));
+const CONFIG = Object.freeze({...defaultsFor(ARCH_KEYS), expansion:2});
+const PRESETS = {
+  balanced: {name:"Balanced", hint:"A starting point for a first training run on your own text.", values:{}},
+  quick: {name:"Quick experiment", hint:"A small, fast run for testing a dataset or a slower device.",
+    values:{steps:100,batchSize:2,context:16,width:16,heads:1,layers:1}},
+  extended: {name:"Longer context", hint:"Explore longer patterns in a larger corpus. Allow more CPU time.",
+    values:{steps:600,learningRate:0.002,context:48,width:48}}
+};
+function presetValues(id) {
+  return {...defaultsFor(TRAIN_KEYS),...PRESETS[id].values};
+}
+function checkedValues(keys,values) {
+  const result = {};
+  for (const key of keys) {
+    const field = FIELDS[key], value = values?.[key];
+    if (field.choices) {
+      if (!field.choices.includes(value)) throw Error(field.label + " must be one of " + field.choices.join(", ") + ".");
+    } else if (!Number.isFinite(value) || value < field.min || value > field.max || (!field.decimal && !Number.isInteger(value))) {
+      throw Error(field.label + " must be " + (field.decimal ? "a number" : "a whole number") + " from " + field.min + " to " + field.max + ".");
+    }
+    result[key] = value;
+  }
+  return result;
+}

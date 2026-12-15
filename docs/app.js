@@ -6,6 +6,71 @@ At first light she walked down to the landing. A ferryman in a green coat was ty
 All morning the boats came in. A baker received a map. A teacher received a leaf folded in paper. A child received a blue stone still cold from the water. When the last boat reached the landing, Mara found a letter in her own handwriting.
 She sat on the steps with the lamp beside her. Above the river the night train crossed the bridge, its windows bright against the trees. She opened the letter and began to read.\n`;
 let modelWorker, job, model, busy = false, points = [], noticeTimer;
+function addFields(container, keys) {
+  for (const key of keys) {
+    const definition = FIELDS[key];
+    const group = document.createElement("div");
+    const label = document.createElement("label");
+    label.htmlFor = key;
+    label.textContent = definition.label;
+    const field = document.createElement(definition.choices ? "select" : "input");
+    field.id = key;
+    if (definition.choices) {
+      for (const value of definition.choices) field.add(new Option(value,value));
+    } else {
+      field.type = "number";
+      field.required = true;
+      field.min = definition.min;
+      field.max = definition.max;
+      field.step = definition.decimal ? "any" : "1";
+    }
+    field.value = definition.default;
+    group.append(label,field);
+    el(container).append(group);
+  }
+}
+function readValues(keys) {
+  return Object.fromEntries(keys.map(key => [key,el(key).value === "" ? NaN : Number(el(key).value)]));
+}
+function updatePlan() {
+  const values = readValues(TRAIN_KEYS);
+  const match = Object.keys(PRESETS).find(id => {
+    const preset = presetValues(id);
+    return TRAIN_KEYS.every(key => values[key] === preset[key]);
+  });
+  el("preset").value = match || "custom";
+  el("presetHint").textContent = match ? PRESETS[match].hint : "Custom settings. Choose a template to restore its defaults.";
+  el("planTitle").textContent = match ? PRESETS[match].name : "Custom setup";
+  el("planSteps").textContent = el("steps").value || "—";
+  el("planLayers").textContent = values.layers + " / " + values.heads;
+  el("planContext").textContent = values.context + " characters";
+  el("planSplit").textContent = el("validationPercent").value ? values.validationPercent + "%" : "—";
+}
+function initSettings() {
+  addFields("optimizerFields",OPTIMIZER_KEYS);
+  addFields("architectureFields",ARCH_KEYS);
+  addFields("samplingFields",GENERATION_KEYS);
+  for (const [id,preset] of Object.entries(PRESETS)) el("preset").add(new Option(preset.name,id));
+  const custom = new Option("Custom setup","custom");
+  custom.disabled = true;
+  el("preset").add(custom);
+  el("preset").onchange = () => {
+    for (const [key,value] of Object.entries(presetValues(el("preset").value))) el(key).value = value;
+    updatePlan();
+  };
+  el("advanced").addEventListener("input",updatePlan);
+  updatePlan();
+}
+function validatedControls(keys) {
+  for (const key of keys) {
+    if (!el(key).validity.valid) {
+      if (TRAIN_KEYS.includes(key)) el("advanced").open = true;
+      el(key).reportValidity();
+      return null;
+    }
+  }
+  return checkedValues(keys,readValues(keys));
+}
 function notice(message) {
   clearTimeout(noticeTimer);
   el("notice").textContent = message;
@@ -13,8 +78,8 @@ function notice(message) {
   noticeTimer = setTimeout(() => { el("notice").hidden = true; },10000);
 }
 function controls() {
-  for (const id of ["open","file","train","steps","corpus","example"]) el(id).disabled = busy;
-  el("generate").disabled = !model || busy;
+  for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
+  el("generate").disabled = !modelWorker || busy;
   el("download").disabled = !model;
   el("cancel").hidden = !job;
 }
@@ -64,6 +129,9 @@ function start(data) {
       modelWorker=worker; model=m.bundle; job=undefined; busy=false; controls();
       el("status").textContent=data.type==="load" ? "Imported model ready" : "Model ready";
       const meta=model.training;
+      const {context,layers,heads,width}=model.config;
+      el("activeSpec").textContent="Loaded model · " + context + "-character context · width " + width + " · " + layers + " blocks · " + heads + " heads";
+      el("activeSpec").hidden=false;
       if (Number.isInteger(meta?.bestStep) && Number.isFinite(meta?.validationLoss)) {
         el("progressText").textContent="Checkpoint · step "+meta.bestStep;
         el("val").textContent=meta.validationLoss.toFixed(3);
@@ -100,7 +168,8 @@ el("corpus").oninput=count;
 el("example").onclick=() => { el("corpus").value=sample; count(); };
 el("train").onclick=() => {
   if (Array.from(el("corpus").value).length < 512) return notice("Add at least 512 characters or choose Use sample.");
-  start({type:"train",text:el("corpus").value,steps:Number(el("steps").value)});
+  const settings = validatedControls(TRAIN_KEYS);
+  if (settings) start({type:"train",text:el("corpus").value,settings});
 };
 el("cancel").onclick=() => {cleanJob(); el("status").textContent=model ? "Canceled · previous model ready" : "Canceled";};
 el("open").onclick=() => el("modelFile").click();
@@ -113,12 +182,14 @@ el("modelFile").onchange=async e => {
 el("generate").onclick=() => {
   const prompt=el("prompt").value;
   if (!prompt) {el("prompt").focus(); return notice("Enter a prompt to start generation.");}
+  const settings = validatedControls(GENERATION_KEYS);
+  if (!settings) return;
   busy=true; controls(); el("status").textContent="Generating…";
-  modelWorker.postMessage({type:"generate",prompt,temperature:Number(el("temperature").value)});
+  modelWorker.postMessage({type:"generate",prompt,settings});
 };
 el("download").onclick=() => {
   const url=URL.createObjectURL(new Blob([JSON.stringify(model)],{type:"application/json"}));
   const a=document.createElement("a"); a.href=url; a.download="your-own-ai.model.json"; a.click();
   setTimeout(() => URL.revokeObjectURL(url),60000);
 };
-draw(); controls();
+initSettings(); draw(); controls();

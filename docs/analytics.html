@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Optional analytics</title>
+<body style="min-height: 2000px">
+<script>
+// Keep enhanced measurement listeners separate from the app's forms and content.
+const site = '/your_own_AI/';
+const origin = 'https://hassanraza-ai.github.io';
+let started = false;
+function gtag() { window.dataLayer.push(arguments); }
+function start(event) {
+  if (location.origin !== origin || event.origin !== origin || event.source !== parent ||
+      parent === window || parent !== top ||
+      !['analytics-default', 'analytics-accepted'].includes(event.data) ||
+      ![site, site + 'index.html', site + 'wiki.html'].includes(parent.location.pathname)) return;
+  const accepted = event.data === 'analytics-accepted';
+  if (started) {
+    if (accepted) gtag('consent', 'update', { analytics_storage: 'granted' });
+    return;
+  }
+  started = true;
+  const id = 'G-SHWY9FXZK6';
+  window.dataLayer = [];
+  // The regional default takes precedence until a visitor accepts analytics cookies.
+  if (!accepted) {
+    gtag('consent', 'default', {
+      region: [
+        'AT', 'BE', 'BG', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI',
+        'FR', 'GB', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU',
+        'LV', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'
+      ],
+      analytics_storage: 'denied'
+    });
+  }
+  gtag('consent', 'default', {
+    analytics_storage: 'granted',
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied'
+  });
+  // Report the canonical page even when the tag reads the document directly.
+  const path = parent.location.pathname.endsWith('/wiki.html') ? site + 'wiki.html' : site;
+  history.replaceState(null, '', path);
+  document.title = site.slice(1, -1);
+  gtag('js', new Date());
+  gtag('config', id, {
+    page_location: origin + path,
+    page_title: 'your_own_AI',
+    page_referrer: '',
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false
+  });
+  const script = document.createElement('script');
+  script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+  script.async = true;
+  document.head.append(script);
+}
+window.addEventListener('message', start);
+</script>
+</html>

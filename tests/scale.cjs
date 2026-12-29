@@ -4,8 +4,9 @@ const fs=require("node:fs");
 const vm=require("node:vm");
 const tf=require("../docs/vendor/tf.min.js");
 const code=["settings","engine","worker","gallery"].map(k=>fs.readFileSync(require.resolve("../docs/"+k+".js"),"utf8")).join("\n");
-const api=vm.runInNewContext(code+"\n;({routingBase,train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
-  {tf,atob,btoa,crypto:globalThis.crypto,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{crypto:globalThis.crypto},importScripts(){},postMessage(){}});
+const events=[];
+const api=vm.runInNewContext(code+"\n;({routingBase,run,train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
+  {tf,atob,btoa,crypto:globalThis.crypto,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{crypto:globalThis.crypto},importScripts(){},postMessage(m){if (["fallback","checkpoint"].includes(m.type)) events.push(structuredClone(m));}});
 test("Lite and extended capacity stay within distinct budgets",()=>{
   const lite=api.presetValues("lite");
   assert.equal(lite.batchSize,1);
@@ -72,4 +73,31 @@ test("routing exercise adapts predictions with frozen input and decoder blocks",
     for (const key of Object.keys(source.weights)) if (!["readout","gain","bias"].includes(key))
       assert.deepEqual([...after.snapshot()[key]],[...before.snapshot()[key]]);
   } finally {before.dispose();after.dispose();}
+});
+
+test("Lite stream recovery verifies the original file and resumes on CPU",async()=>{
+  events.length=0;
+  const settings={...api.presetValues("lite"),steps:20};
+  const file=new Blob(["abc".repeat(200000)]);
+  const full=await api.run({file,settings,gpu:true,save:true});
+  assert(events.some(m=>m.type==="fallback"));
+  assert.equal(full.training.backend,"cpu");
+  assert(full.training.streamBlocks>1);
+  const recovery=events.find(m=>m.state?.step===10).state;
+  await assert.rejects(api.train({file:new Blob(["abc".repeat(199999)+"xyz"]),recovery}),/original/);
+  const resumed=await api.train({file,recovery});
+  assert.equal(resumed.training.history.at(-1).step,20);
+  assert(Math.abs(resumed.training.history.at(-1).valid-full.training.history.at(-1).valid)<1e-5);
+});
+test("head tuning recovers only its optimizer slots",async()=>{
+  events.length=0;
+  const settings={...api.presetValues("quick"),steps:20,workload:2};
+  const text="fee=C\ncard=C\nlogin=A\nreset=A\nbox=B\nship=B\n".repeat(36);
+  const full=await api.train({text,settings,source:api.routingBase,tuning:"head",save:true});
+  const recovery=events.find(m=>m.state?.step===10).state;
+  assert.equal(recovery.slots.length,7);
+  const resumed=await api.train({text,recovery});
+  assert.equal(resumed.training.trainable,400);
+  assert.equal(resumed.training.strategy,"head");
+  assert(Math.abs(resumed.training.history.at(-1).valid-full.training.history.at(-1).valid)<1e-5);
 });

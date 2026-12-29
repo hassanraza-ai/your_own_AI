@@ -15,7 +15,10 @@ ASSETS = {
     "settings.js", "storage.js", "app.js", "workspace.js", "gallery.js",
     "monitor.js", "studio.js", "tasks.js", "worker.js", "engine.js", "vendor/tf.min.js",
 }
+ASSETS.add("models/query-10m/model.json")
+ASSETS.update(f"models/query-10m/part-{i}.txt" for i in range(14))
 TYPES = {
+    ".json": "application/json", ".txt": "text/plain",
     ".js": "text/javascript", ".html": "text/html", ".css": "text/css",
     ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json",
 }

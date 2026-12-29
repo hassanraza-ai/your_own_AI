@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Training studio</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script defer src="./analytics-consent.js"></script></head>
+<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script src="monitor.js" defer></script><script defer src="./analytics-consent.js"></script></head>
 <body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span id="localBadge" class="local"><b></b> Local runtime</span></nav></div></header>
 <main class="shell"><div class="mast"><div><p class="eyebrow">Your Own AI / Training studio</p><h1>Train on your words<span>.</span></h1>
 <p class="intro">Build a small language model in your browser. Watch it learn, inspect a prediction and keep the weights.</p></div>
@@ -47,10 +47,14 @@
 <div id="inspection" hidden><h3>Next token</h3><p class="hint">Top six probabilities before temperature and top-k filtering. Unknown tokens are excluded.</p>
 <div id="odds"></div><div id="attention"><h3>Attention</h3><p class="hint">Rows read from columns. Darker cells carry more weight. Showing up to the last 16 tokens. Scroll for earlier columns.</p><div class="scroll" tabindex="0"><table id="heat"></table></div></div></div>
 </details></section>
-</div><aside><section class="monitor"><div class="cardhead"><div><p class="eyebrow">Session</p><h2>Training monitor</h2></div><span class="signal" aria-hidden="true">▂▄▆</span></div>
+</div><aside><section class="monitor" id="monitor"><div class="cardhead"><div><p class="eyebrow">Session</p><h2>Training monitor</h2></div><span class="signal" aria-hidden="true">▂▄▆</span></div>
 <div class="monitorbody"><div class="stateline"><strong id="status" role="status">Idle</strong><span id="progressText">0 steps</span></div><progress id="bar" max="100" value="0" aria-label="Training progress"></progress>
 <div class="metrics"><div>Training loss<strong id="loss">—</strong></div><div>Validation loss<strong id="val">—</strong></div></div>
-<p class="hint" id="runtime"></p><p class="hint" id="eta"></p><canvas id="chart" width="560" height="180" aria-label="Validation loss by training step"></canvas><div class="legend"><b></b> Validation loss</div><details hidden id="compare"><summary>Before and after training</summary><p class="hint" id="compared"></p><h3>Starting model</h3><pre id="before"></pre><h3>Best checkpoint</h3><pre id="after"></pre></details></div></section>
+<p class="hint" id="runtime"></p><p class="hint" id="eta"></p><div class="readings" id="liveMetrics"></div>
+<canvas id="chart" width="560" height="180" aria-label="Validation loss by training step"></canvas><div class="legend"><b></b> Validation loss</div><details hidden id="compare"><summary>Before and after training</summary><p class="hint" id="compared"></p><h3>Starting model</h3><pre id="before"></pre><h3>Best checkpoint</h3><pre id="after"></pre></details></div></section>
+<section id="hardware"><div class="cardhead"><div><p class="eyebrow">Device</p><h2>Resources</h2></div><button class="link" id="refreshDevice">Refresh</button></div>
+<div id="hardwareMetrics" class="readings"></div>
+<p class="hint">Tensor bytes track the current worker. Device RAM is approximate capacity. Browser storage covers this whole origin. A dash means no reading is available.</p></section>
 <section class="spec"><p class="eyebrow">Next training run</p><h2 id="planTitle">Balanced</h2><dl>
 <div><dt>Training steps</dt><dd id="planSteps"></dd></div>
 <div><dt>Decoder blocks / heads</dt><dd id="planLayers"></dd></div>

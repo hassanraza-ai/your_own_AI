@@ -38,6 +38,11 @@
 <section id="dataset"><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link" aria-describedby="sampleInfo">Use sample</button></div>
 <p class="hint" id="sampleInfo">Use sample loads a repeating pattern, Balanced CPU settings and a matching prompt.</p>
 <label id="drop" class="drop" for="file"><span class="uploadIcon" aria-hidden="true">↑</span><strong>Choose a text file</strong><small>or drop it here · UTF-8 .txt · up to 8 MiB</small></label><input id="file" class="fileinput" type="file" accept="text/plain,.txt">
+<details><summary>Stream a larger UTF-8 file</summary>
+<p class="hint">Up to 512 MiB · characters only. Training reads bounded chunks of the selected file instead of the editor. Reselect the same file to resume. More blocks than steps means some blocks are skipped.</p>
+<label for="streamFile">Training file</label><input type="file" id="streamFile" accept=".txt,text/plain">
+<button class="link" id="clearStream">Use editor</button></details>
+<p id="streamState" class="hint" role="status" hidden></p>
 <label class="field" for="corpus">Corpus <span id="chars">0 characters</span></label><textarea id="corpus" rows="5" placeholder="Paste your training text here…" spellcheck="false"></textarea>
 <p id="sampleHelp" role="status" class="hint" hidden></p>
 <details><summary>Samples and cleanup</summary>

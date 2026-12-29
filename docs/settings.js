@@ -13,9 +13,25 @@ const FIELDS = {
   count: {label:"New tokens", min:1, max:512, default:96},
   topK: {label:"Top-k (0 = all)", min:0, max:2048, default:0}
 };
-const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed"];
+function choice(label,names,hint,initial=0) {
+  return {label,names,choices:names.map((_,i)=>i),default:initial,hint};
+}
+const DESIGN={
+  expansion:{label:"Feed-forward multiplier",choices:[1,2,3,4],default:2,hint:"Hidden units per input feature."},
+  activation:choice("Activation",["ReLU","GELU","SiLU"],"Nonlinearity in each block."),
+  normalization:choice("Normalization",["Layer norm","RMS norm"],"Center and scale, or scale by root mean square."),
+  position:choice("Position encoding",["Learned","Sinusoidal"],"Fixed positions use fewer weights."),
+  initialization:choice("Initialization",["Normal · 0.04","Xavier normal"],"Starting scale of random weights."),
+  tied:choice("Output weights",["Independent","Tie to embeddings"],"Reuse token embeddings to predict scores.")
+};
+const DESIGN_KEYS=Object.keys(DESIGN);
+Object.assign(FIELDS,DESIGN,{
+  dropout:{label:"Dropout",min:0,max:0.8,default:0,decimal:true,hint:"Randomly mask feed-forward units during training."},
+  merges:{label:"BPE merge budget",min:0,max:128,default:32,hint:"Maximum additional vocabulary entries in BPE mode."}
+});
+const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed","dropout","merges"];
 const ARCH_KEYS = ["context","width","heads","layers"];
-const TRAIN_KEYS = [...OPTIMIZER_KEYS,...ARCH_KEYS];
+const TRAIN_KEYS = [...OPTIMIZER_KEYS,...ARCH_KEYS,...DESIGN_KEYS];
 const GENERATION_KEYS = ["temperature","count","topK"];
 const defaultsFor = keys => Object.fromEntries(keys.map(k => [k,FIELDS[k].default]));
 const CONFIG = Object.freeze({...defaultsFor(ARCH_KEYS), expansion:2});
@@ -41,4 +57,14 @@ function checkedValues(keys,values) {
     result[key] = value;
   }
   return result;
+}
+
+function modelCost(config,vocab,mean=false) {
+  const {width:d,layers:l,context:t,expansion:e,batchSize:b,heads:h}=config;
+  const parameters=(vocab+1)*d*(config.tied?1:2)+(config.position?0:t*d)
+    +l*(4*d+(mean?1:4)*d*d+2*e*d*d)+2*d;
+  const work=b*t*(config.accumulation||1);
+  const macs=work*(l*((mean?1:4)*d*d+2*e*d*d+(mean?1:2)*t*d)+(vocab+1)*d);
+  const activationBytes=4*b*t*(vocab+1+l*(d*(6+e)+t*(mean?1:h)));
+  return {parameters,weightBytes:4*parameters,trainingBytes:16*parameters+activationBytes*3,macs};
 }

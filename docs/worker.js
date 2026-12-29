@@ -355,6 +355,20 @@ self.onmessage=async ({data})=>{
       delete view.probabilities;
       postMessage({type:"inspection",view,top});
     }
+    if (data.type==="ground") {
+      if (!active) throw Error("Load a model first.");
+      const {question,evidence}=data;
+      const encodeText=text=>Array.from(encode(text,active.vocab,active.merges));
+      const all=encodeText(question+"\n"+evidence+"\n");
+      const send=extra=>postMessage({type:"draft",question,evidence,...extra});
+      if (all.length>active.config.context)
+        return send({warning:"This question and evidence need "+all.length+" tokens. The loaded context is "+active.config.context+". Use a longer-context model or the extract."});
+      if (all.filter(id=>!id).length>all.length*0.1)
+        return send({warning:"Too many unknown symbols for this model. Use the extract or a compatible vocabulary."});
+      const prefix=question+"\n"+evidence+"\n";
+      const text=active.generate(prefix,48,0,Math.random,0,null,{stops:["\n"]}).slice(prefix.length);
+      send(text.trim()?{text}:{warning:"No draft generated. Use the extract."});
+    }
     if (data.type==="generate") {
       if (!active) throw Error("Train or import a model first.");
       const options=checkedValues(GENERATION_KEYS,{...defaultsFor(Object.keys(SAMPLING)),...data.settings});

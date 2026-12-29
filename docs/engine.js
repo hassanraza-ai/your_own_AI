@@ -135,14 +135,14 @@ class Transformer {
         const average=tf.softmax(mask).expandDims(0).tile([b,1,1]);
         joined=tf.matMul(average,a);
       } else {
-      const [q,k,v] = tf.split(project(a,w[i+"qkv"]),3,-1).map(
-        z => z.reshape([b,t,h,d/h]).transpose([0,2,1,3]));
-      const attn = tf.softmax(tf.matMul(q,k,false,true).mul(1/Math.sqrt(d/h)).add(mask));
-      if (view && view.layer===i) {
-        const n=Math.min(t,16);
-        view.matrix=attn.slice([0,view.head,t-n,t-n],[1,1,n,n]).reshape([n,n]).arraySync();
-      }
-      joined = tf.matMul(attn,v).transpose([0,2,1,3]).reshape([b,t,d]);
+        const [q,k,v] = tf.split(project(a,w[i+"qkv"]),3,-1).map(
+          z => z.reshape([b,t,h,d/h]).transpose([0,2,1,3]));
+        const attn = tf.softmax(tf.matMul(q,k,false,true).mul(1/Math.sqrt(d/h)).add(mask));
+        if (view && view.layer===i) {
+          const n=Math.min(t,16);
+          view.matrix=attn.slice([0,view.head,t-n,t-n],[1,1,n,n]).reshape([n,n]).arraySync();
+        }
+        joined = tf.matMul(attn,v).transpose([0,2,1,3]).reshape([b,t,d]);
       }
       x = x.add(project(joined,w[i+"out"]));
       const f = norm(x,w[i+"fGain"],w[i+"fBias"]);
@@ -177,7 +177,7 @@ class Transformer {
 
   dispose() { Object.values(this.weights).forEach(v => v.dispose()); }
 
-  generate(prompt,count,temperature,rng = Math.random,topK = 0) {
+  generate(prompt,count,temperature,rng = Math.random,topK = 0,onToken=null) {
     const tokens = Array.from(encode(prompt,this.vocab,this.merges));
     if (!tokens.length) throw Error("Enter a prompt to start generation.");
     let result = prompt;
@@ -197,6 +197,12 @@ class Transformer {
         for (let j=0; j<probs.length; j++) { draw -= probs[j]; if (draw < 0) { id=j; break; } }
       }
       tokens.push(id+1); result += this.vocab[id];
+      if (onToken) {
+        const peak=Math.max(...logits);
+        const raw=Array.from(logits,n=>Math.exp(n-peak));
+        const sum=raw.reduce((a,b)=>a+b,0);
+        onToken({index:i+1,result,token:this.vocab[id],probability:raw[id]/sum});
+      }
     }
     return result;
   }

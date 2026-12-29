@@ -1,35 +1,86 @@
 /* A small, pre-normalized decoder with learned absolute positions. */
 const FORMAT = "your-own-ai.transformer.v1";
-const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_TEXT_BYTES = 8 * 1024 * 1024;
 let modelSerial = 0;
 
 function randomSource(seed) {
   let state = seed >>> 0;
-  return () => {
+  const next = () => {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
     return state / 4294967296;
   };
+  next.state = () => state;
+  return next;
 }
 
-function prepare(text, validationPercent = FIELDS.validationPercent.default, context = CONFIG.context) {
-  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) throw Error("Choose a corpus under 2 MiB.");
-  const chars = Array.from(text.replace(/\r\n?/g, "\n"));
-  if (chars.length < 512) throw Error("Add at least 512 characters so there is enough text to train and validate.");
-  const split = Math.floor(chars.length * (100-validationPercent)/100);
-  if (chars.length - split <= context || split <= context)
-    throw Error("Each split needs at least " + (context+1) + " characters. Add text, shorten the context, or raise the validation share.");
-  const vocab = [...new Set(chars.slice(0, split))];
-  if (vocab.length < 2) throw Error("Include at least two distinct training characters.");
-  if (vocab.length > 2048) throw Error("This trainer supports up to 2,048 distinct training characters.");
-  const ids = new Map(vocab.map((c, i) => [c, i + 1]));
-  const encode = part => Int32Array.from(part, c => ids.get(c) ?? 0);
-  return {vocab, train: encode(chars.slice(0, split)), valid: encode(chars.slice(split))};
+const SUBWORD_FORMAT = "your-own-ai.transformer.v2";
+
+// Each merge references earlier token IDs only. Zero is always unknown.
+function mergePair(ids, a, b, replacement) {
+  let n=0;
+  for (let i=0;i<ids.length;i++) {
+    if (ids[i]===a && ids[i+1]===b) { ids[n++]=replacement; i++; }
+    else ids[n++]=ids[i];
+  }
+  return ids.subarray(0,n);
+}
+
+function encode(text,vocab,merges=[]) {
+  const first=vocab.length-merges.length;
+  const lookup=new Map(vocab.slice(0,first).map((c,i)=>[c,i+1]));
+  let ids=Int32Array.from(text,c=>lookup.get(c) ?? 0);
+  merges.forEach(([a,b],i)=>{ids=mergePair(ids,a,b,first+i+1);});
+  return ids;
+}
+
+function prepare(text, validationPercent = FIELDS.validationPercent.default, context = CONFIG.context, mode="char", source=null) {
+  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) throw Error("Choose a corpus under 8 MiB.");
+  const chars=text.replace(/\r\n?/g,"\n");
+  let length=0;
+  for (const c of chars) length++;
+  if (length<512) throw Error("Add at least 512 characters.");
+  const split=Math.floor(length*(100-validationPercent)/100);
+  let boundary=0, seen=0;
+  for (const c of chars) { boundary+=c.length; if (++seen===split) break; }
+  const left=chars.slice(0,boundary),right=chars.slice(boundary);
+  const vocab=source ? source.vocab.slice() : [...new Set(left)];
+  if (vocab.length<2 || vocab.length>2048) throw Error("Use 2 to 2,048 distinct training characters.");
+  const merges=source?.merges?.slice() || [];
+  let train=encode(left,vocab,merges);
+  if (!source && mode==="bpe") {
+    // Fit on a bounded training prefix, then apply to the whole partition.
+    let prefix=train.slice(0,65536);
+    const known=new Set(vocab);
+    while (vocab.length<2048 && merges.length<32) {
+      const counts=new Map();
+      let best=2, pair;
+      for (let i=1;i<prefix.length;i++) {
+        const a=prefix[i-1],b=prefix[i],key=a*4096+b;
+        const count=(counts.get(key)||0)+1;
+        counts.set(key,count);
+        if (count<=best) continue;
+        const word=vocab[a-1]+vocab[b-1];
+        if (word.length<=16 && !known.has(word)) {best=count;pair=[a,b,word];}
+      }
+      if (!pair) break;
+      const [a,b,word]=pair;
+      merges.push([a,b]); known.add(word); vocab.push(word);
+      prefix=mergePair(prefix,a,b,vocab.length);
+      train=mergePair(train,a,b,vocab.length);
+    }
+  }
+  const valid=encode(right,vocab,merges);
+  if (Math.min(train.length,valid.length)<=context)
+    throw Error("Each split needs "+(context+1)+" tokens. Add text, change the split or use characters.");
+  if (source && !train.some(id=>id)) throw Error("No training tokens match this model.");
+  return {vocab,merges,train,valid};
 }
 
 class Transformer {
   constructor(vocab, values, rng = Math.random, config = CONFIG) {
     this.config = config;
     this.vocab = vocab;
+    this.merges = [];
     this.size = vocab.length + 1;
     this.weights = {};
     const scope = ++modelSerial;
@@ -104,8 +155,7 @@ class Transformer {
   dispose() { Object.values(this.weights).forEach(v => v.dispose()); }
 
   generate(prompt,count,temperature,rng = Math.random,topK = 0) {
-    const ids = new Map(this.vocab.map((c,i) => [c,i+1]));
-    const tokens = Array.from(prompt, c => ids.get(c) ?? 0);
+    const tokens = Array.from(encode(prompt,this.vocab,this.merges));
     if (!tokens.length) throw Error("Enter a prompt to start generation.");
     let result = prompt;
     for (let i=0; i<count; i++) {
@@ -130,11 +180,22 @@ class Transformer {
 }
 
 function restore(bundle) {
-  if (bundle?.format !== FORMAT || bundle.config?.expansion !== CONFIG.expansion
+  const merges = bundle?.format===SUBWORD_FORMAT ? bundle.merges : [];
+  if (![FORMAT,SUBWORD_FORMAT].includes(bundle?.format) || !Array.isArray(merges) || merges.length>32 || bundle.config?.expansion !== CONFIG.expansion
       || !Array.isArray(bundle.vocab) || bundle.vocab.length < 2 || bundle.vocab.length > 2048
-      || !bundle.vocab.every(c => typeof c === "string" && Array.from(c).length === 1)
+      || bundle.vocab.length-merges.length<2
+      || !bundle.vocab.every((c,i) => {
+        if (typeof c!=="string" || !c.length || c.length>16) return false;
+        const j=i-bundle.vocab.length+merges.length;
+        if (j<0) return Array.from(c).length===1;
+        const pair=merges[j];
+        return Array.isArray(pair) && pair.length===2 && pair.every(k=>Number.isInteger(k)&&k>0&&k<=i)
+          && c===bundle.vocab[pair[0]-1]+bundle.vocab[pair[1]-1];
+      })
       || new Set(bundle.vocab).size !== bundle.vocab.length || !bundle.weights || typeof bundle.weights !== "object")
     throw Error("Choose a model JSON exported by this studio.");
   const config = {...checkedValues(ARCH_KEYS,bundle.config), expansion:CONFIG.expansion};
-  return new Transformer(bundle.vocab,bundle.weights,Math.random,config);
+  const model=new Transformer(bundle.vocab,bundle.weights,Math.random,config);
+  model.merges=merges;
+  return model;
 }

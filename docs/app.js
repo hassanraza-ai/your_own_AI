@@ -241,6 +241,7 @@ function start(data) {
         el("playground").scrollIntoView({block:"start"});
       }
     }
+    if (m.type==="draft") {busy=false;controls();globalThis.renderDraft?.(m);}
     if (m.type==="inspection") {busy=false;controls();showInspection(m);}
     if (m.type==="token" && !chatPrefix) {
       el("output").textContent=m.text; el("output").hidden=false;

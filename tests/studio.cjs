@@ -62,13 +62,14 @@ test("worker pauses, saves manually, continues, finishes and benchmarks independ
     if (m.type==="progress" && m.step===0 && !events.includes("paused"))
       self.onmessage({data:{type:"control",action:"pause"}});
   }
-  const settings=vm.runInNewContext(["settings","engine","worker"].map(name=>read(name+".js")).join("\n")+
-    "\n;presetValues('quick')",{tf,self,crypto:globalThis.crypto,performance,TextEncoder,Int32Array,Float32Array,setTimeout,
+  const {settings,dispose}=vm.runInNewContext(["settings","engine","worker"].map(name=>read(name+".js")).join("\n")+
+    "\n;({settings:presetValues('quick'),dispose:()=>active?.dispose()})",{tf,self,crypto:globalThis.crypto,performance,TextEncoder,Int32Array,Float32Array,setTimeout,
       importScripts(){},postMessage});
   const data={type:"train",settings,text:"abc ".repeat(180)};
   await self.onmessage({data});
   assert.deepEqual(events,["progress","progress","paused","checkpoint","continued","progress","model"]);
   await self.onmessage({data:{...data,benchmark:true}});
+  dispose();
   assert.equal(events.at(-1),"benchmark");
 });
 

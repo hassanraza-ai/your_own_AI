@@ -94,3 +94,48 @@ for (const [id,fn] of Object.entries({saveText:()=>saveItem(false),saveModel:()=
   el(id).onclick=()=>fn().catch(storageError);
 }
 refreshLibrary().catch(storageError);
+
+function exhibit(index,prompt) {
+  if (busy) return notice("Wait for the current task to finish.");
+  if (model && !confirm("Replace the active model? Save a copy first if needed.")) return;
+  el("prompt").value=prompt; el("temperature").value=0;
+  start({type:"load",json:JSON.stringify(exhibits[index])});
+  el("prompt").focus();
+}
+el("colors").onclick=()=>exhibit(0,"red ");
+el("sky").onclick=()=>exhibit(1,"sun ");
+
+let tutorial=0;
+function lesson(step,message,label) {
+  tutorial=step; el("lesson").textContent=message; el("guide").textContent=label;
+}
+el("guide").onclick=()=>{
+  if (busy) return notice("Wait for the current task to finish.");
+  if (tutorial===0) {
+    if (el("corpus").value && !confirm("Replace the current text and switch to the quick settings?")) return;
+    el("corpus").value=patterns; count();
+    el("preset").value="quick"; el("preset").onchange();
+    el("tokenizer").value="char"; el("kind").value="attention"; el("kind").onchange();
+    el("backend").value="cpu";
+    lesson(1,"1 / 3 · Look at the lines below. Each one rotates the colors. Train for 100 steps on CPU. The tutorial leaves your recovery slot untouched.","Train the pattern →");
+  } else if (tutorial===1) {
+    if (model && !confirm("Replace the active model after training? Save it first if needed.")) return;
+    const request=trainingRequest(presetValues("quick"));
+    start({...request,mode:"char",kind:"attention",gpu:false,save:false,tutorial:true});
+    lesson(1,"Watch validation loss in the monitor. A lower value means the held-out patterns were easier to predict.","Train again");
+  } else if (tutorial===2) {
+    el("prompt").value="red "; el("temperature").value=0; el("count").value=24;
+    el("topK").value=0;
+    el("generate").click();
+    lesson(3,"3 / 3 · Compare the continuation with the training lines. Explore the network to see which letters were likely after the space.","Inspect prediction →");
+    el("prompt").focus();
+  } else {
+    el("lens").open=true; inspectPrompt(); el("lens").scrollIntoView();
+    lesson(0,"Change the prompt or temperature and generate again. Download your model to reuse it.","Restart tutorial →");
+  }
+};
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register("./sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{
+    el("offline").textContent="Offline studio ready · Use your browser’s install menu where supported.";
+  }).catch(()=>{el("offline").textContent="Offline caching unavailable. Use the standalone build.";});
+}

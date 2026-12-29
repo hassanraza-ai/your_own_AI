@@ -13,7 +13,7 @@ el("send").onclick=()=>{
   if (!settings) return;
   chatPrefix=(conversation?conversation+"\n":"")+"You: "+message+"\nAI: ";
   busy=true; controls(); el("status").textContent="Generating…";
-  modelWorker.postMessage({type:"generate",prompt:chatPrefix,settings});
+  requestGeneration(chatPrefix,settings);
 };
 
 el("tune").onclick=()=>{
@@ -125,7 +125,8 @@ el("guide").onclick=()=>{
     lesson(1,"Watch validation loss in the monitor. A lower value means the held-out patterns were easier to predict.","Train again");
   } else if (tutorial===2) {
     el("prompt").value="red "; el("temperature").value=0; el("count").value=24;
-    el("topK").value=0;
+    el("topK").value=0;el("stopStrings").value="";
+    for(const k in SAMPLING) el(k).value=FIELDS[k].default;
     el("generate").click();
     lesson(3,"3 / 3 · Compare the continuation with the training lines. Explore the network to see which letters were likely after the space.","Inspect prediction →");
     el("prompt").focus();

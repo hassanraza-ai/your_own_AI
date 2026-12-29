@@ -116,7 +116,23 @@ self.onmessage=async ({data})=>{
       const bundle=data.type==="train" ? await run(data) : restoreBundle(data.json);
       const restored=restore(bundle);
       active?.dispose(); active=restored;
-      postMessage({type:"model",bundle});
+      let comparison;
+      if (data.type==="train") {
+        const start=data.recovery?.latest || data.source;
+        const before=start ? restore(start) : new Transformer(bundle.vocab,null,randomSource(data.settings.seed),bundle.config);
+        before.merges=active.merges;
+        const prompt=bundle.vocab[0];
+        try {
+          comparison={prompt,before:before.generate(prompt,16,0),after:active.generate(prompt,16,0)};
+        } finally {before.dispose();}
+      }
+      postMessage({type:"model",bundle,comparison});
+    }
+    if (data.type==="inspect") {
+      const view=active.inspect(data.prompt,data.layer,data.head);
+      const top=view.probabilities.map((p,i)=>({token:active.vocab[i],p})).sort((a,b)=>b.p-a.p).slice(0,6);
+      delete view.probabilities;
+      postMessage({type:"inspection",view,top});
     }
     if (data.type==="generate") {
       if (!active) throw Error("Train or import a model first.");

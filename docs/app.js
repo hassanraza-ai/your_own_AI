@@ -16,7 +16,7 @@ function addFields(container, keys) {
     const field = document.createElement(definition.choices ? "select" : "input");
     field.id = key;
     if (definition.choices) {
-      for (const value of definition.choices) field.add(new Option(value,value));
+      for (const value of definition.choices) field.add(new Option(definition.names?.[value] ?? value,value));
     } else {
       field.type = "number";
       field.required = true;
@@ -26,7 +26,7 @@ function addFields(container, keys) {
     }
     field.value = definition.default;
     const hint=document.createElement("small");
-    hint.id=key+"Hint"; hint.textContent=fieldTips[key];
+    hint.id=key+"Hint"; hint.textContent=definition.hint || fieldTips[key];
     field.setAttribute("aria-describedby",hint.id);
     group.append(label,field,hint);
     el(container).append(group);
@@ -34,6 +34,23 @@ function addFields(container, keys) {
 }
 function readValues(keys) {
   return Object.fromEntries(keys.map(key => [key,el(key).value === "" ? NaN : Number(el(key).value)]));
+}
+let baseVocabulary=0;
+function previewCost(values) {
+  const mean=el("kind").value==="mean";
+  const subwords=el("tokenizer").value==="bpe";
+  const vocab=Math.min(2048,baseVocabulary+(subwords?values.merges:0));
+  const preview=el("modelCost"),flow=el("designFlow");
+  flow.textContent=(subwords?"BPE":"Characters")+" → "+values.width+" features → "+values.layers+" × "+
+    (mean?"mean":values.heads+" heads")+" → "+values.width*values.expansion+" hidden → "+vocab+" outputs";
+  if (!baseVocabulary) {preview.textContent="Add training text to estimate the cost.";return;}
+  if (baseVocabulary>2048) {preview.textContent="Too many symbols. Limit the training vocabulary to 2,048.";return;}
+  const c=modelCost(values,vocab,mean);
+  const mib=n=>(n/1048576).toFixed(2)+" MiB";
+  const large=c.trainingBytes>128*1048576 || c.trainingBytes>(navigator.deviceMemory||8)*1073741824*0.1;
+  preview.textContent="≈ "+c.parameters.toLocaleString()+" parameters · "+mib(c.weightBytes)+" weights · "+
+    mib(c.trainingBytes)+" training estimate · "+(c.macs/1e6).toFixed(2)+"M forward multiply-adds per update. "+
+    (large?"Large allocation. Try a smaller context or batch. ":"")+"Uses the full text alphabet and BPE budget. Actual vocabulary and memory vary.";
 }
 function updatePlan() {
   const values = readValues(TRAIN_KEYS);
@@ -44,6 +61,7 @@ function updatePlan() {
   el("preset").value = match || "custom";
   el("presetHint").textContent = match ? PRESETS[match].hint : "Custom settings. Choose a template to restore its defaults.";
   el("planTitle").textContent = match ? PRESETS[match].name : "Custom setup";
+  previewCost(values);
   el("planSteps").textContent = el("steps").value || "—";
   el("planLayers").textContent = values.layers + " / " + (el("kind").value==="mean"?"mean":values.heads);
   el("planContext").textContent = values.context + " tokens";
@@ -51,7 +69,7 @@ function updatePlan() {
 }
 function initSettings() {
   addFields("optimizerFields",OPTIMIZER_KEYS);
-  addFields("architectureFields",ARCH_KEYS);
+  addFields("architectureFields",[...ARCH_KEYS,...DESIGN_KEYS]);
   addFields("samplingFields",GENERATION_KEYS);
   for (const [id,preset] of Object.entries(PRESETS)) el("preset").add(new Option(preset.name,id));
   const custom = new Option("Custom setup","custom");
@@ -208,6 +226,7 @@ function count(allowUndo=false) {
   const text=el("corpus").value;
   let chars=0,lines=1;
   for (const c of text) {chars++; if (c==="\n") lines++;}
+  baseVocabulary=new Set(text).size; previewCost(readValues(TRAIN_KEYS));
   el("chars").textContent=chars.toLocaleString()+" characters";
   el("stats").textContent=lines.toLocaleString()+" lines · "+new TextEncoder().encode(text).length.toLocaleString()+" bytes. Cleanup trims lines and collapses extra spaces and blank lines.";
 }
@@ -225,6 +244,7 @@ el("drop").ondragover = e => {e.preventDefault(); el("drop").classList.add("acti
 el("drop").ondragleave = () => el("drop").classList.remove("active");
 el("drop").ondrop = e => {e.preventDefault(); el("drop").classList.remove("active"); readText(e.dataTransfer.files[0]);};
 el("corpus").oninput=count;
+el("tokenizer").onchange=updatePlan;
 el("train").onclick=() => {
   if (el("corpus").value.length < 512) return notice("Add at least 512 characters or choose Use sample.");
   const settings = validatedControls(TRAIN_KEYS);

@@ -64,3 +64,13 @@ test("causal mean supports continuation and fine-tuning with a fixed vocabulary"
   m.dispose();
   await assert.rejects(api.train({text:"Ω".repeat(600),settings:opts,source}),/match/);
 });
+
+test("telemetry measures work and held-out predictions",async()=>{
+  const model=await api.train({text,settings});
+  const row=model.training.history.at(-1);
+  assert.equal(row.tokens,160);
+  assert.equal(row.perplexity,Math.exp(row.valid));
+  assert.equal(row.weightBytes,Object.values(model.weights).flat().length*4);
+  assert(row.gradientNorm>0 && row.weightNorm>0 && row.accuracy>=0 && row.accuracy<=1);
+  assert(row.tokensPerSecond>0 && row.tensors>0);
+});

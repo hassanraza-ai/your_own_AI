@@ -3,8 +3,8 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const vm=require("node:vm");
 const tf=require("../docs/vendor/tf.min.js");
-const code=["settings","engine","worker"].map(k=>fs.readFileSync(require.resolve("../docs/"+k+".js"),"utf8")).join("\n");
-const api=vm.runInNewContext(code+"\n;({train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
+const code=["settings","engine","worker","gallery"].map(k=>fs.readFileSync(require.resolve("../docs/"+k+".js"),"utf8")).join("\n");
+const api=vm.runInNewContext(code+"\n;({routingBase,train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
   {tf,atob,btoa,crypto:globalThis.crypto,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{crypto:globalThis.crypto},importScripts(){},postMessage(){}});
 test("Lite and extended capacity stay within distinct budgets",()=>{
   const lite=api.presetValues("lite");
@@ -54,4 +54,22 @@ test("bounded UTF-8 blocks preserve characters and keep validation out of the vo
   const b=await api.train({file,settings:{...options,steps:10}});
   assert.equal(b.training.streamBlocks,1);
   assert.equal(b.training.history.at(-1).step,10);
+});
+test("routing exercise adapts predictions with frozen input and decoder blocks",async()=>{
+  const settings={...api.presetValues("quick"),steps:80,context:8,learningRate:0.02,schedule:2,workload:2};
+  const source=api.routingBase;
+  const lines=["fee=C","card=C","login=A","reset=A","box=B","ship=B"];
+  const text=(lines.join("\n")+"\n").repeat(36);
+  const result=await api.train({source,text,settings,tuning:"head"});
+  assert.equal(result.training.trainable,400);
+  assert.notDeepEqual(result.weights.readout,source.weights.readout);
+  const before=api.restore(source),after=api.restore(JSON.parse(JSON.stringify(result)));
+  try {
+    for(const line of lines){
+      assert.notEqual(before.generate(line.slice(0,-1),1,0),line);
+      assert.equal(after.generate(line.slice(0,-1),1,0),line);
+    }
+    for (const key of Object.keys(source.weights)) if (!["readout","gain","bias"].includes(key))
+      assert.deepEqual([...after.snapshot()[key]],[...before.snapshot()[key]]);
+  } finally {before.dispose();after.dispose();}
 });

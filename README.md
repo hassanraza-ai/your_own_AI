@@ -1,30 +1,31 @@
 # Your Own AI
 
-Train a small, decoder-only transformer from scratch on your own writing. The studio runs entirely in your browser. It accepts pasted text or a UTF-8 text file, evaluates the model during training, and exports a complete inference checkpoint.
+Train a small language model on your own writing in a browser. Watch it learn, inspect which tokens it predicts and take your model with you.
 
-[Open the studio](https://hassanraza-ai.github.io/your_own_AI/) · [Read the studio wiki](https://hassanraza-ai.github.io/your_own_AI/wiki.html)
+[Open studio](https://hassanraza-ai.github.io/your_own_AI/) · [Wiki](https://hassanraza-ai.github.io/your_own_AI/wiki.html) · [Roadmap](ROADMAP.md) · [Developer guide](DEVELOPMENT.md) · [Community gallery](GALLERY.md)
 
-## Start the studio
+## First experiment
 
-From this repository, run `python3 -m http.server 8000 --directory docs` and open <http://localhost:8000>. You can also create an offline copy with `python3 scripts/standalone.py studio.html` and open that HTML file directly. TensorFlow.js 4.22.0 ships with the project. Training uses a CPU web worker and requires no account, GPU, API key, or model download.
+1. Choose **Start tutorial** for a guided color prediction experiment, or load a gallery model to skip training.
+2. For your own experiment, paste text or drop a UTF-8 file (512 characters minimum, 8 MiB maximum). Select a preset, architecture and tokenizer. Start with Quick experiment and character tokens.
+3. Train and compare the starting continuation with the best validation checkpoint. Try a prompt, inspect a layer or use the conversation playground. Small models often repeat or invent text.
+4. Download a model JSON or save a named copy in the library. Save datasets separately. Models can memorize training data. Avoid sensitive material and keep backups.
 
-For GitHub Pages, set **Settings → Pages → Deploy from a branch → main → /docs → Save**.
+## Continue learning
 
-## Train, export, and reuse
+- **Resume latest** restores optimizer, weights and random state using the same text. Recovery is enabled by default on secure origins and uses one replaceable slot. Clear it on shared devices.
+- **Fine-tune** starts a new optimizer on a loaded studio model. Its vocabulary and architecture stay fixed. New symbols require fresh training.
+- **Start training** creates new weights. Try causal mean as a comparison with learned attention. Optional BPE merges frequent pairs. Context reaches 128 tokens, width 96 and depth four blocks. Lower batch size if memory is tight.
 
-1. Choose a UTF-8 text file, paste text, or select **Use sample**. The minimum is 512 Unicode characters, the size limit is 2 MiB, and the training vocabulary supports 2,048 distinct characters. Use representative, consistently formatted text.
-2. Choose a template (Balanced, Quick experiment, or Longer context), optionally customize its optimization and architecture settings, and select **Start training**. The monitor shows average training loss over each ten updates and loss on fixed validation windows. You can cancel a run and keep an earlier completed model.
-3. Enter a prompt and select **Generate** to extend it. Set temperature, top-k, and the number of new characters before each generation. Temperature zero gives deterministic output.
-4. Select **Download model** before closing the tab. **Import model** restores the model in another session. The JSON contains the architecture, ordered character vocabulary, all learned weights, and training metrics. Training starts from fresh weights each time.
+## Run locally
 
-## What gets trained
+```sh
+python3 -m http.server 8000 --directory docs
+# Open http://localhost:8000
+node --test tests/*.cjs
+python3 scripts/standalone.py studio.html
+```
 
-The Balanced template uses learned character and position embeddings, two pre-normalized residual decoder blocks, two masked attention heads per block, a 32-dimensional hidden state, a 64-unit ReLU feed-forward layer, and a 24-character context. It learns next-character cross-entropy with Adam (learning rate 0.003), batches of four random windows, and a fixed training seed.
+The bundled TensorFlow.js 4.22.0 CPU path needs no account or network. The optional WebGPU path requests a versioned backend from jsDelivr and falls back to CPU. Hosted Pages includes the existing analytics controls. The standalone HTML excludes analytics. Install through a supporting browser after the offline-ready message, or open the standalone file directly.
 
-Line endings are normalized before a contiguous train/validation split (90/10 by default). Only the training partition contributes vocabulary entries and gradients. Unseen validation or prompt characters map to a reserved unknown ID. Every ten updates and at the final step the studio evaluates eight evenly spaced held-out windows and retains the trained checkpoint with the lowest validation loss. Short validation partitions can have overlapping windows. The loss is in natural-log units per character.
-
-This is a compact text-completion model. A repetitive corpus may be memorized quickly. Complex prose usually requires much more data, compute, and context for coherent output. Held-out loss helps compare checkpoints from the same run. Inspect generated samples for your intended use.
-
-## Verification
-
-Run `node --test tests/model.cjs` for checks of held-out token handling, causal masking, checkpoint compatibility, and corrupt weight rejection.
+Training and generation stay on the device. Storage can be cleared or shared within a browser origin. The JSON export includes learned weights, vocabulary, architecture and training metrics. See [LICENSE](LICENSE) for the project's terms.

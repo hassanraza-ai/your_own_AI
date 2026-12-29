@@ -333,7 +333,8 @@ self.onmessage=async ({data})=>{
     await tf.setBackend("cpu");
     if (data.type==="train" || data.type==="load") {
       controls={paused:false,stop:false,save:false};
-      const bundle=data.type==="train" ? await run(data) : restoreBundle(data.json);
+      const bundle=data.type==="train" ? await run(data)
+        : data.asset==="query10m" ? await loadQuery10M() : restoreBundle(data.json);
       if (data.benchmark) return postMessage({type:"benchmark",target:bundle.training.target,rate:bundle.training.history.at(-1).rate,backend:tf.getBackend(),device:bundle.training.backend});
       // Keep the comparison fingerprint in the local run record only.
       let datasetId;
@@ -396,3 +397,44 @@ self.onmessage=async ({data})=>{
   } catch (error) {postMessage({type:"error",message:error.message});}
 };
 function restoreBundle(json) {return JSON.parse(json);}
+
+// Optional example. Decode int8 weights once to the portable Studio v4 format.
+async function loadQuery10M() {
+  const folder="models/query-10m/";
+  const read=async path=>{
+    const response=await fetch(folder+path);
+    if (!response.ok) throw Error("Query 10M download failed. Check the connection and retry.");
+    return response;
+  };
+  const {model,tensors,sha256}=await (await read("model.json")).json();
+  const fail=()=>{throw Error("Incomplete or damaged Query 10M checkpoint. Reload and try again.");};
+  if (!model || model.format!==STUDIO_FORMAT || !Array.isArray(tensors) || tensors.length!==69 ||
+      !model.config || !Array.isArray(model.vocab) || typeof sha256!=="string" ||
+      modelCost(model.config,model.vocab.length).parameters!==10000000) fail();
+  const bytes=new Int8Array(10000000),total=14;
+  for (let i=0;i<total;i++) {
+    const payload=await (await read("part-"+i+".txt")).text();
+    const raw=atob(payload.trim());
+    const start=i*750000;
+    if (raw.length!==Math.min(bytes.length-start,750000)) fail();
+    for (let j=0;j<raw.length;j++) bytes[start+j]=raw.charCodeAt(j);
+    postMessage({type:"queryProgress",loaded:i+1,total});
+  }
+  if (self.crypto?.subtle) {
+    const hash=await self.crypto.subtle.digest("SHA-256",bytes);
+    const hex=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,"0")).join("");
+    if (hex!==sha256) fail();
+  }
+  model.weights=Object.create(null);
+  let offset=0;
+  for (const [name,count,scale] of tensors) {
+    if (typeof name!=="string" || model.weights[name] || !Number.isInteger(count) ||
+        count<1 || count>bytes.length-offset || !(scale>0) || !Number.isFinite(scale)) fail();
+    const values=new Float32Array(count);
+    for (let i=0;i<count;i++) values[i]=bytes[offset+i]*scale;
+    model.weights[name]=packFloats(values);
+    offset+=count;
+  }
+  if (offset!==bytes.length) fail();
+  return model;
+}

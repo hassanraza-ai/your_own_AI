@@ -33,7 +33,9 @@ globalThis.studioMeter={
     for (const key in liveLabels) liveReading(key);
     for (const key of ["tensorBytes","tensors","backend","weightBytes","checkpoint"]) deviceReading(key);
   },
-  update(m) {
+  update(m,data) {
+    globalThis.recordEvent?.(m,data);
+    if (m.type==="progress" && globalThis.skipReading?.(m)) return;
     if (m.type==="progress") {
       for (const key in liveLabels) liveReading(key,formatMetric(key,m[key]));
       if (m.backend) deviceReading("backend",m.backend.toUpperCase());
@@ -60,11 +62,11 @@ async function refreshDevice() {
 }
 el("refreshDevice").onclick=refreshDevice;
 refreshDevice();
-let cpuObserver;
+let cpuObserver,devicePressure;
 function watchPressure() {
   if (!globalThis.PressureObserver) return;
   try {
-    cpuObserver ??= new PressureObserver(rows=>deviceReading("pressure",rows.at(-1)?.state));
+    cpuObserver ??= new PressureObserver(rows=>deviceReading("pressure",devicePressure=rows.at(-1)?.state));
     cpuObserver.observe("cpu",{sampleInterval:2000}).catch(()=>deviceReading("pressure"));
   } catch {deviceReading("pressure");}
 }

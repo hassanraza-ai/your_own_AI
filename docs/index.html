@@ -32,7 +32,9 @@
 <label><input type="checkbox" id="autosave" checked style="width:auto;height:auto"> Save recovery checkpoints on this device</label>
 <p class="hint" id="recoveryInfo" role="status">Resume with the same text. Each new run replaces the last recovery slot.</p>
 <div class="controls"><button class="link" id="resume">Resume latest</button><button class="link" id="forget">Clear recovery</button></div></fieldset>
-<div class="controls actions"><button id="tune" disabled class="secondary">Fine-tune loaded model</button><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div><p class="hint">Fine-tuning keeps the loaded architecture and vocabulary. It starts a new optimizer with the selected training settings.</p></section>
+<div class="controls actions"><button id="benchmark" class="link">Benchmark</button><button id="tune" disabled class="secondary">Fine-tune loaded model</button><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div><p id="benchmarkResult" role="status" class="hint"></p>
+<div id="runActions" class="controls" hidden><button id="pauseRun" class="secondary">Pause</button><button id="saveRun" class="secondary">Save checkpoint</button><button id="stopRun" class="secondary">Finish now</button></div>
+<p class="hint">Fine-tuning keeps the loaded architecture and vocabulary. It starts a new optimizer with the selected training settings.</p></section>
 <section><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
 <p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
 <div class="genhead"><h3>Generation settings</h3><a class="help" href="wiki.html#sampling" target="_blank" rel="noopener">Sampling guide ↗</a></div>

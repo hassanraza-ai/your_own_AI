@@ -1,61 +1,128 @@
 importScripts("vendor/tf.min.js","settings.js","engine.js");
 let active = null;
-let bundle = null;
-const ready = tf.setBackend("cpu").then(() => tf.ready());
 
-async function train({text,settings}) {
-  const options = checkedValues(TRAIN_KEYS,settings);
-  const {steps,batchSize,learningRate,validationPercent,seed,context} = options;
-  const config = {...checkedValues(ARCH_KEYS,options), expansion:CONFIG.expansion};
-  const data = prepare(text,validationPercent,context);
-  const rng = randomSource(seed);
-  const model = new Transformer(data.vocab,null,rng,config);
-  const optimizer = tf.train.adam(learningRate);
-  const offsets = Array.from({length:8},(_,i) => Math.floor(i*(data.valid.length-context-1)/7));
-  const validate = () => tf.tidy(() => model.loss(data.valid,offsets).dataSync()[0]);
-  let best = validate(), bestStep = 0, weights = model.snapshot();
-  const history = [{step:0,valid:best}];
+async function scalar(tensor) {
+  try { return (await tensor.data())[0]; }
+  finally { tensor.dispose(); }
+}
+
+async function weightsOf(model) {
+  return Object.fromEntries(await Promise.all(Object.entries(model.weights)
+    .map(async ([name,t])=>[name,Array.from(await t.data())])));
+}
+
+async function captureAdam(optimizer) {
+  const entries=await optimizer.getWeights();
   try {
-    postMessage({type:"progress",step:0,steps,valid:best,trainTokens:data.train.length,validTokens:data.valid.length});
-    let total = 0;
-    for (let step=1; step<=steps; step++) {
-      const batch = Array.from({length:batchSize},() => Math.floor(rng()*(data.train.length-context)));
-      const loss = tf.tidy(() => optimizer.minimize(() => model.loss(data.train,batch),true,Object.values(model.weights)).dataSync()[0]);
-      if (!Number.isFinite(loss)) throw Error("Training diverged. Try another corpus.");
-      total += loss;
-      if (step%10 === 0 || step === steps) {
-        const trainLoss = total/(step-history.at(-1).step);
-        const valid = validate();
-        if (!Number.isFinite(valid)) throw Error("Validation loss became non-finite.");
+    return await Promise.all(entries.map(async ({name,tensor})=>({
+      name, values:Array.from(await tensor.data())
+    })));
+  } finally { entries[0].tensor.dispose(); }
+}
+
+async function restoreAdam(optimizer,slots,model,step) {
+  const vars=Object.values(model.weights);
+  const shapes=[[],...vars.map(t=>t.shape),...vars.map(t=>t.shape)];
+  if (!Array.isArray(slots) || slots.length!==shapes.length || slots[0]?.values?.[0]!==step ||
+      !shapes.every((shape,i)=>typeof slots[i]?.name==="string" &&
+      Array.isArray(slots[i].values) && slots[i].values.length===shape.reduce((x,y)=>x*y,1)
+      && slots[i].values.every(Number.isFinite))) throw Error("Invalid optimizer checkpoint.");
+  const entries=slots.map(({name,values},i)=>({name,tensor:tf.tensor(values,shapes[i],i?"float32":"int32")}));
+  try { await optimizer.setWeights(entries); }
+  finally { entries.forEach(e=>e.tensor.dispose()); }
+}
+
+async function fingerprint(text) {
+  if (!self.crypto?.subtle) return null;
+  const bytes=new TextEncoder().encode(text.replace(/\r\n?/g,"\n"));
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).join(".");
+}
+
+async function train({text,settings,mode,source,recovery,save}) {
+  const options=checkedValues(TRAIN_KEYS,recovery?.options || settings);
+  const {steps,batchSize,learningRate,validationPercent,seed}=options;
+  const digest=save || recovery ? await fingerprint(text) : null;
+  if (recovery && (!digest || recovery.digest!==digest)) throw Error("Resume needs the original training text.");
+  if (save && !digest) postMessage({type:"warning",message:"Recovery requires HTTPS or localhost."});
+  const initial=recovery?.latest || source;
+  const prior=initial ? restore(initial) : null;
+  const config=prior?.config || {...checkedValues(ARCH_KEYS,options),expansion:CONFIG.expansion};
+  const {context,width,layers}=config;
+  Object.assign(options,config);
+  const data=prepare(text,validationPercent,context,mode,prior);
+  if (batchSize*context*(data.vocab.length+layers*(width*8+context*config.heads))>4000000)
+    throw Error("Reduce batch size or context to fit the training memory budget.");
+  const rng=randomSource(recovery?.random ?? seed);
+  const model=prior || new Transformer(data.vocab,null,rng,config);
+  model.merges=data.merges;
+  const optimizer=tf.train.adam(learningRate);
+  const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
+  const validate=()=>scalar(tf.tidy(()=>model.loss(data.valid,offsets)));
+  const bundle={format:data.merges.length?SUBWORD_FORMAT:FORMAT,config,vocab:data.vocab,merges:data.merges};
+  const start=recovery?.step || 0;
+  const end=start===steps ? start+steps : steps;
+  options.steps=end;
+  if (end>2000 || !Number.isInteger(start) || start<0 || start>=end) throw Error("Run limit reached. Fine-tune to start another run.");
+  try {
+    if (recovery) await restoreAdam(optimizer,recovery.slots,model,start);
+    const baseline=await validate();
+    let best=recovery?.best ?? Infinity, bestStep=recovery?.bestStep || 0, weights=recovery?.weights;
+    const history=recovery?.history?.slice() || [{step:0,valid:baseline}];
+    const unknown=data.train.reduce((n,id)=>n+(id===0),0);
+    const started=performance.now();
+    postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown});
+    let total=0;
+    for (let step=start+1;step<=end;step++) {
+      const batch=Array.from({length:batchSize},()=>Math.floor(rng()*(data.train.length-context)));
+      const loss=await scalar(tf.tidy(()=>optimizer.minimize(()=>model.loss(data.train,batch),true,Object.values(model.weights))));
+      if (!Number.isFinite(loss)) throw Error("Training diverged. Try a lower learning rate.");
+      total+=loss;
+      if (step%10===0 || step===end) {
+        const trainLoss=total/(step-history.at(-1).step);
+        const valid=await validate();
+        if (!Number.isFinite(valid)) throw Error("Non-finite validation loss.");
         history.push({step,train:trainLoss,valid});
-        if (valid < best || bestStep === 0) { best=valid; bestStep=step; weights=model.snapshot(); }
-        postMessage({type:"progress",step,steps,train:trainLoss,valid});
-        total = 0;
+        const checkpoint=save && digest && (step%50===0 || step===end || step===10);
+        const current=valid<best || checkpoint ? await weightsOf(model) : null;
+        if (valid<best) {best=valid;bestStep=step;weights=current;}
+        postMessage({type:"progress",step,steps:end,train:trainLoss,valid,elapsed:performance.now()-started,updates:step-start});
+        if (checkpoint) postMessage({type:"checkpoint",state:{step,options,digest,random:rng.state(),
+          latest:{...bundle,weights:current},slots:await captureAdam(optimizer),best,bestStep,weights,history}});
+        total=0;
       }
     }
-    const next = {format:FORMAT,config,vocab:data.vocab,weights,
-      training:{...options,bestStep,validationLoss:best,trainTokens:data.train.length,validationTokens:data.valid.length,history}};
-    adopt(next);
-  } finally { optimizer.dispose(); model.dispose(); }
+    return {...bundle,weights,training:{...options,bestStep,validationLoss:best,unknown,
+      trainTokens:data.train.length,validationTokens:data.valid.length,history}};
+  } finally {optimizer.dispose();model.dispose();}
 }
 
-function adopt(next) {
-  const restored = restore(next);
-  active?.dispose();
-  active = restored;
-  bundle = next;
-  postMessage({type:"model",bundle});
+async function run(data) {
+  if (data.gpu && self.navigator?.gpu) {
+    try {
+      importScripts("https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgpu@4.22.0/dist/tf-backend-webgpu.min.js");
+      if (await tf.setBackend("webgpu")) return await train(data);
+    } catch (err) {
+      postMessage({type:"warning",message:"GPU attempt stopped. Restarting on CPU. "+err.message});
+    } finally {await tf.setBackend("cpu");}
+  }
+  if (data.gpu) postMessage({type:"fallback"});
+  return train(data);
 }
 
-self.onmessage = async ({data}) => {
+self.onmessage=async ({data})=>{
   try {
-    await ready;
-    if (data.type === "train") await train(data);
-    if (data.type === "load") adopt(JSON.parse(data.json));
-    if (data.type === "generate") {
+    await tf.setBackend("cpu");
+    if (data.type==="train" || data.type==="load") {
+      const bundle=data.type==="train" ? await run(data) : restoreBundle(data.json);
+      const restored=restore(bundle);
+      active?.dispose(); active=restored;
+      postMessage({type:"model",bundle});
+    }
+    if (data.type==="generate") {
       if (!active) throw Error("Train or import a model first.");
-      const {temperature,count,topK} = checkedValues(GENERATION_KEYS,data.settings);
+      const {temperature,count,topK}=checkedValues(GENERATION_KEYS,data.settings);
       postMessage({type:"generated",text:active.generate(data.prompt,count,temperature,Math.random,topK)});
     }
-  } catch (error) { postMessage({type:"error",message:error.message}); }
+  } catch (error) {postMessage({type:"error",message:error.message});}
 };
+function restoreBundle(json) {return JSON.parse(json);}

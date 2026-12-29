@@ -1,0 +1,81 @@
+"use strict";
+const liveLabels={
+  tokensPerSecond:"Tokens/s",msPerStep:"ms/update",accuracy:"Validation accuracy",perplexity:"Perplexity",
+  gap:"Loss gap",bestStep:"Best step",tokens:"Targets sampled",passes:"Corpus equivalents",
+  gradientNorm:"Gradient L2",weightNorm:"Weight L2",learningRate:"Learning rate"
+};
+const deviceLabels={
+  backend:"Worker backend",processors:"Logical processors",pressure:"CPU pressure",capacity:"Device RAM",
+  tensorBytes:"Tracked tensor bytes",tensors:"Active tensors",weightBytes:"Weight footprint",
+  checkpoint:"Recovery size",storage:"Origin storage",delay:"Timer delay",appMemory:"Page memory"
+};
+function metricGrid(id,labels) {
+  const grid=el(id),values={};
+  for (const [key,name] of Object.entries(labels)) {
+    const cell=document.createElement("div"),value=document.createElement("strong");
+    cell.append(name,value); value.textContent="—"; grid.append(cell); values[key]=value;
+  }
+  return (key,value)=>{if (values[key]) values[key].textContent=value ?? "—";};
+}
+const liveReading=metricGrid("liveMetrics",liveLabels);
+const deviceReading=metricGrid("hardwareMetrics",deviceLabels);
+const bytes=n=>Number.isFinite(n)?(n<1048576?(n/1024).toFixed(1)+" KiB":(n/1048576).toFixed(1)+" MiB"):"—";
+const formatMetric=(key,n)=>!Number.isFinite(n)?"—":key==="accuracy"?(100*n).toFixed(1)+"%":
+  n.toLocaleString(undefined,{maximumFractionDigits:key==="learningRate"?7:3});
+function showResources(r) {
+  if (!r) return;
+  deviceReading("tensorBytes",(r.approximate?"≈ ":"")+bytes(r.tensorBytes));
+  deviceReading("tensors",r.tensors);
+  deviceReading("weightBytes",bytes(r.weightBytes));
+}
+globalThis.studioMeter={
+  reset() {
+    for (const key in liveLabels) liveReading(key);
+    for (const key of ["tensorBytes","tensors","backend","weightBytes","checkpoint"]) deviceReading(key);
+  },
+  update(m) {
+    if (m.type==="progress") {
+      for (const key in liveLabels) liveReading(key,formatMetric(key,m[key]));
+      if (m.backend) deviceReading("backend",m.backend.toUpperCase());
+      showResources(m);
+    }
+    if (m.type==="checkpoint") deviceReading("checkpoint",bytes(new Blob([JSON.stringify(m.state)]).size));
+    if (m.type==="model") {deviceReading("backend","CPU · inference");showResources(m.resources);}
+  }
+};
+
+async function refreshDevice() {
+  deviceReading("processors",navigator.hardwareConcurrency);
+  deviceReading("capacity",navigator.deviceMemory?"≈ "+navigator.deviceMemory+" GiB":null);
+  try {
+    const {usage,quota}=await navigator.storage.estimate();
+    deviceReading("storage",bytes(usage)+" / "+bytes(quota));
+  } catch {deviceReading("storage");}
+  try {
+    if (globalThis.crossOriginIsolated && performance.measureUserAgentSpecificMemory) {
+      const sample=await performance.measureUserAgentSpecificMemory();
+      deviceReading("appMemory","≈ "+bytes(sample.bytes));
+    }
+  } catch {deviceReading("appMemory");}
+}
+el("refreshDevice").onclick=refreshDevice;
+refreshDevice();
+let cpuObserver;
+function watchPressure() {
+  if (!globalThis.PressureObserver) return;
+  try {
+    cpuObserver ??= new PressureObserver(rows=>deviceReading("pressure",rows.at(-1)?.state));
+    cpuObserver.observe("cpu",{sampleInterval:2000}).catch(()=>deviceReading("pressure"));
+  } catch {deviceReading("pressure");}
+}
+let previousTick=performance.now();
+setInterval(()=>{
+  const now=performance.now();
+  if (!document.hidden) deviceReading("delay",Math.max(0,Math.round(now-previousTick-1000))+" ms");
+  previousTick=now;
+},1000);
+document.addEventListener("visibilitychange",()=>{
+  if (document.hidden) cpuObserver?.disconnect();
+  else {previousTick=performance.now();watchPressure();}
+});
+watchPressure();

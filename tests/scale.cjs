@@ -5,7 +5,7 @@ const vm=require("node:vm");
 const tf=require("../docs/vendor/tf.min.js");
 const code=["settings","engine","worker","gallery"].map(k=>fs.readFileSync(require.resolve("../docs/"+k+".js"),"utf8")).join("\n");
 const events=[];
-const api=vm.runInNewContext(code+"\n;({routingBase,run,train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
+const api=vm.runInNewContext(code+"\n;({Transformer,routingBase,run,train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
   {tf,atob,btoa,crypto:globalThis.crypto,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{crypto:globalThis.crypto},importScripts(){},postMessage(m){if (["fallback","checkpoint"].includes(m.type)) events.push(structuredClone(m));}});
 test("Lite and extended capacity stay within distinct budgets",()=>{
   const lite=api.presetValues("lite");
@@ -100,4 +100,32 @@ test("head tuning recovers only its optimizer slots",async()=>{
   assert.equal(resumed.training.trainable,400);
   assert.equal(resumed.training.strategy,"head");
   assert(Math.abs(resumed.training.history.at(-1).valid-full.training.history.at(-1).valid)<1e-5);
+});
+
+test("reject a mismatched fine-tuning dataset without leaking a model",async()=>{
+  const start=tf.memory().numTensors;
+  await assert.rejects(api.train({text:"Ω".repeat(1000),source:api.routingBase,settings:api.presetValues("quick")}),/No training tokens/);
+  assert.equal(tf.memory().numTensors,start);
+});
+test("last block training freezes earlier layers and shared token weights",async()=>{
+  const settings={...api.presetValues("lite"),steps:10,layers:2,tied:1};
+  const text="north south east west\n".repeat(60);
+  const source=await api.train({text,settings});
+  const result=await api.train({text,settings,source,tuning:"last"});
+  assert.deepEqual(result.weights.tokens,source.weights.tokens);
+  assert.deepEqual(result.weights["0up"],source.weights["0up"]);
+  assert.notDeepEqual(result.weights["1up"],source.weights["1up"]);
+  assert.equal(result.weights.readout,undefined);
+});
+test("allocate a near-capacity model and train with a 512-token window",{skip:process.env.YOAI_SCALE!=="1"},async()=>{
+  const lite=api.presetValues("lite");
+  const big={...lite,width:256,layers:10,expansion:4};
+  const vocab=Array.from({length:4145},(_,i)=>String.fromCodePoint(0x4e00+i));
+  const model=new api.Transformer(vocab,null,Math.random,big);
+  try {
+    assert.equal(Object.values(model.weights).reduce((n,w)=>n+w.size,0),9999872);
+  } finally {model.dispose();}
+  const result=await api.train({text:"abc ".repeat(2000),settings:{...lite,context:512,steps:10}});
+  assert.equal(result.training.history.at(-1).step,10);
+  assert(Number.isFinite(result.training.validationLoss));
 });

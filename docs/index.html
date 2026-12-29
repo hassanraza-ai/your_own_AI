@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Studio 3.0</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script src="monitor.js" defer></script><script src="studio.js" defer></script><script defer src="./analytics-consent.js"></script></head>
+<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script src="monitor.js" defer></script><script src="studio.js" defer></script><script src="tasks.js" defer></script><script defer src="./analytics-consent.js"></script></head>
 <body id="overview"><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span id="localBadge" class="local"><b></b> Local runtime</span></nav></div></header>
 <main class="shell">
 <div class="toolbar">
@@ -12,7 +12,7 @@
 <div class="studioGrid"><nav id="rail" aria-label="Workspace">
 <a href="#overview">Overview</a><a href="#dataset">Dataset</a><a href="#setup">Model builder</a>
 <a href="#monitor">Live monitor</a><a href="#hardware">Hardware</a><a href="#experiments">Experiments</a>
-<a href="#library">Library</a><a href="#playground">Playground</a><a href="#lens" id="goInspect">Inspector</a>
+<a href="#documents">Document Q&amp;A</a><a href="#library">Library</a><a href="#playground">Playground</a><a href="#lens" id="goInspect">Inspector</a>
 <a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a></nav>
 <div class="studioBody">
 <details id="appearance"><summary>Workspace settings</summary>
@@ -118,6 +118,21 @@
 <label for="records">Saved items</label><select id="records"></select>
 <div class="controls"><button class="secondary" id="loadItem">Load</button><button class="link" id="exportItem">Download</button><button class="link" id="removeItem">Delete</button></div>
 <p role="status" class="hint" id="libraryStatus"></p></section></aside></div>
+<section id="documents" class="taskPanel">
+<div class="cardhead"><div><p class="eyebrow">Local search · no decoder required</p><h2>Document Q&amp;A</h2></div>
+<button class="secondary" id="docExample">Try an example</button></div>
+<div class="taskColumns"><div>
+<label for="sourceFiles">Add UTF-8 text files</label><input id="sourceFiles" type="file" multiple accept=".txt,text/plain">
+<p class="hint">Up to 12 sources and 500,000 characters in this tab. You can also paste a named document.</p>
+<label for="sourceName">Source name</label><input id="sourceName" maxlength="120" placeholder="Handbook">
+<label for="sourceText">Text</label><textarea id="sourceText" maxlength="500000" rows="4"></textarea>
+<div class="controls"><button id="addSource" class="secondary">Index text</button><button id="eraseSources" class="link">Clear documents</button></div>
+<p id="sourceList" class="hint" role="status">No documents in this tab.</p></div>
+<div><label for="question">Question</label><textarea id="question" rows="2" maxlength="300"></textarea>
+<div class="controls"><button class="primary" id="askDocs">Find answer</button><button class="secondary" disabled id="draftAnswer">Generate draft</button></div>
+<p class="hint">The first result is a matching sentence. Optional drafts use the loaded decoder and can be wrong. Check the source.</p>
+<h3>Matching sentence</h3><p id="extract" role="status"></p>
+<div id="evidence"></div><p id="draft" role="status"></p></div></div></section>
 <section id="experiments"><div class="cardhead"><div><p class="eyebrow">Experiments</p><h2>Run history</h2></div><button class="secondary" id="clearRun">Delete selected run</button></div>
 <label><input type="checkbox" id="archive"> Save future runs and model weights locally</label>
 <p class="hint">Stores up to 12 recent runs on this device, including generated samples. The oldest is replaced when full. Download important models separately. A run can memorize text.</p>

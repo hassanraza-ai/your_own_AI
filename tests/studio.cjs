@@ -14,7 +14,7 @@ test("control IDs, script order and offline shell agree",()=>{
     for (const [,id] of read(name).matchAll(/el\("([^"]+)"\)/g)) assert(ids.includes(id)||fields.includes(id),id);
   }
   const scripts=Array.from(html.matchAll(/<script src="([^"]+)"/g),m=>m[1]);
-  assert.deepEqual(scripts,["settings.js","storage.js","app.js","gallery.js","workspace.js","monitor.js"]);
+  assert.deepEqual(scripts,["settings.js","storage.js","app.js","gallery.js","workspace.js","monitor.js","studio.js"]);
   new vm.Script(scripts.map(read).join("\n"));
   const shell=vm.runInNewContext(read("sw.js").split("const allowed")[0]+";shell");
   for (const name of [...scripts,"worker.js","engine.js","wiki.html","index.html","style.css","manifest.webmanifest","icon.svg"])
@@ -70,4 +70,12 @@ test("worker pauses, saves manually, continues, finishes and benchmarks independ
   assert.deepEqual(events,["progress","progress","paused","checkpoint","continued","progress","model"]);
   await self.onmessage({data:{...data,benchmark:true}});
   assert.equal(events.at(-1),"benchmark");
+});
+
+test("local coach requires evidence and detects pressure and overfitting",()=>{
+  const coach=vm.runInNewContext(read("studio.js")+"\n;advise");
+  const rows=Array.from({length:5},(_,i)=>({train:5-i,valid:1+i*0.03}));
+  assert.match(coach(rows.slice(1)),/Collecting/);
+  assert.match(coach(rows),/overfitting/);
+  assert.match(coach(rows,"critical"),/Eco/);
 });

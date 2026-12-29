@@ -32,7 +32,7 @@
 <p id="lesson" role="status">Start with three colors and a small transformer. Follow the steps to see which word comes next.</p>
 <button class="primary" id="guide">Start tutorial →</button></div>
 <div><p class="eyebrow">Community gallery</p><h2>Try a trained model</h2>
-<p>Two studio examples trained on repeating sequences. Load one to inspect its predictions or fine-tune it.</p>
+<p>Try a sequence below or explore <a href="#library">three trained examples in the Library</a>.</p>
 <div class="controls"><button class="secondary" id="colors">Colors · Transformer</button><button class="secondary" id="sky">Night sky · Causal mean</button></div></div></div>
 <div class="workspace"><div class="column">
 <section id="dataset"><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link" aria-describedby="sampleInfo">Use sample</button></div>
@@ -90,6 +90,16 @@
 <div><dt>Validation share</dt><dd id="planSplit"></dd></div></dl>
 <div class="flow" id="designFlow"></div><p id="modelCost" class="hint"></p><p>Your text and weights stay in this browser. Save a named model or download a backup.</p></section>
 <section id="library"><p class="eyebrow">On this device</p><h2>Library</h2>
+<div class="builtins">
+<h3>Trained examples</h3>
+<label for="taskModel">Task</label><select id="taskModel"></select>
+<p id="taskDescription" class="hint"></p>
+<label for="taskPrompt">Example prompt</label><select id="taskPrompt"></select>
+<div class="controls"><button id="runTask" class="primary">Load &amp; run</button>
+<button id="taskDataset" class="link">Load training text</button></div>
+<p class="hint">Runs locally with temperature zero and stops at a newline. Try other prompts under Try your model, or download the weights there.</p>
+</div>
+<h3>My saved items</h3>
 <p class="hint">Saved data is available to this browser profile and can be cleared by the browser. Download important work. Avoid shared devices.</p>
 <label for="recordName">Name</label><input id="recordName" type="text" maxlength="64" placeholder="River study">
 <div class="controls"><button class="link" id="saveText">Save dataset</button><button class="link" disabled id="saveModel">Save model</button></div>

@@ -90,8 +90,9 @@ function trainRanker() {
   }
   return weights;
 }
-const rankWeights=trainRanker();
+let rankWeights;
 function answerQuestion(index,query) {
+  rankWeights??=trainRanker();
   const sources=retrieve(index,query),candidates=[];
   for (const source of sources) {
     for (const sentence of source.text.split(/(?<=[.!?])\s+/u)) {

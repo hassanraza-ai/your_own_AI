@@ -61,7 +61,8 @@
 <section id="playground"><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
 <p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
 <div class="genhead"><h3>Generation settings</h3><a class="help" href="wiki.html#sampling" target="_blank" rel="noopener">Sampling guide ↗</a></div>
-<fieldset id="samplingFields" class="fields"></fieldset><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre><p class="hint" id="tokenInfo" hidden></p>
+<fieldset id="samplingFields" class="fields"></fieldset>
+<details><summary>Stop sequences</summary><label for="stopStrings">One literal sequence per line, up to eight</label><textarea id="stopStrings" rows="2" maxlength="520" placeholder="END"></textarea><p class="hint">Use \n for a newline. Matching text is omitted from the continuation.</p></details><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre><p class="hint" id="tokenInfo" hidden></p>
 <details><summary>Conversation playground</summary>
 <p class="hint">A small text predictor can invent answers. Try a dialogue dataset. Only the last context window affects each reply.</p>
 <pre id="messages" role="log" hidden></pre><label for="chat">Your message</label><textarea rows="2" maxlength="1000" id="chat"></textarea>

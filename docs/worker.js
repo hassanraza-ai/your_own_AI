@@ -44,6 +44,10 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
   const digest=save || recovery ? await fingerprint(text) : null;
   if (recovery && (!digest || recovery.digest!==digest)) throw Error("Resume needs the original training text.");
   if (save && !digest) postMessage({type:"warning",message:"Recovery requires HTTPS or localhost."});
+  if (recovery && (!recovery.latest || !Number.isInteger(recovery.random) ||
+      !Number.isFinite(recovery.best) || !Number.isInteger(recovery.bestStep) ||
+      !Array.isArray(recovery.history) || recovery.history.at(-1)?.step!==recovery.step ||
+      !recovery.weights)) throw Error("Incomplete recovery checkpoint.");
   const initial=recovery?.latest || source;
   const prior=initial ? restore(initial) : null;
   const config=prior?.config || {...checkedValues(ARCH_KEYS,options),expansion:CONFIG.expansion};
@@ -61,7 +65,7 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
   const validate=()=>scalar(tf.tidy(()=>model.loss(data.valid,offsets)));
   const bundle={format:data.merges.length || config.kind?SUBWORD_FORMAT:FORMAT,config,vocab:data.vocab,merges:data.merges};
   const start=recovery?.step || 0;
-  const end=start===steps ? start+steps : steps;
+  const end=start===steps ? Math.min(2000,start+steps) : steps;
   options.steps=end;
   if (end>2000 || !Number.isInteger(start) || start<0 || start>=end) throw Error("Run limit reached. Fine-tune to start another run.");
   try {
@@ -138,7 +142,14 @@ self.onmessage=async ({data})=>{
     if (data.type==="generate") {
       if (!active) throw Error("Train or import a model first.");
       const {temperature,count,topK}=checkedValues(GENERATION_KEYS,data.settings);
-      postMessage({type:"generated",text:active.generate(data.prompt,count,temperature,Math.random,topK)});
+      let last=0;
+      const stream=({index,result,token,probability})=>{
+        if (index!==count && index!==1 && performance.now()-last<80) return;
+        last=performance.now();
+        postMessage({type:"token",index,text:result,token,probability});
+      };
+      const text=active.generate(data.prompt,count,temperature,Math.random,topK,stream);
+      postMessage({type:"generated",text});
     }
   } catch (error) {postMessage({type:"error",message:error.message});}
 };

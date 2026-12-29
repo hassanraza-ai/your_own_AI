@@ -112,7 +112,7 @@ function notice(message) {
 function controls() {
   el("streamFile").disabled=el("clearStream").disabled=busy;
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
-  for (const id of ["loadItem","runTask","taskDataset","taskModel","taskPrompt","routing","tuning","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
+  for (const id of ["loadItem","runTask","taskDataset","taskModel","taskPrompt","queryRun","queryInput","queryExamples","routing","tuning","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
   el("head").disabled=busy || model?.config.kind==="mean";
   el("tune").disabled=el("saveModel").disabled=!model || busy;
   el("send").disabled=!modelWorker || busy;
@@ -122,6 +122,8 @@ function controls() {
   el("download").disabled = !model;
   el("benchmark").disabled=busy;
   el("cancel").hidden = !job;
+  el("queryCancel").hidden=!job?.queryDownload;
+  el("queryRun").textContent=modelWorker?.queryLoaded ? "Run Query 10M" : "Load & run Query 10M";
   if (!job) el("runActions").hidden=true;
 }
 function draw() {
@@ -146,9 +148,11 @@ function draw() {
 }
 function cleanJob() {
   globalThis.finishLive?.();
+  if (job?.queryDownload) el("queryState").textContent="Download stopped. Check your connection and retry.";
   job?.terminate(); job = undefined; busy=false; controls();
 }
 function failure(message) {
+  if (modelWorker?.queryPrompt) {modelWorker.queryPrompt=null;el("queryState").textContent=message;}
   chatPrefix="";
   cleanJob(); el("status").textContent=model ? "Previous model ready" : "Stopped"; notice(message);
 }
@@ -159,6 +163,7 @@ function start(data) {
   el("runActions").hidden=data.type!=="train" || data.tutorial;
   el("pauseRun").textContent="Pause";
   el("pauseRun").disabled=false;
+  worker.queryDownload=data.asset==="query10m";
   job = worker; busy = true; controls();
   el("notice").hidden=true;
   el("status").textContent=data.type === "load" ? "Reading model…" : "Preparing dataset…";
@@ -168,6 +173,10 @@ function start(data) {
   worker.onerror = event => failure(event.message || "The training worker could not start.");
   worker.onmessage = ({data:m}) => {
     globalThis.studioMeter?.update(m,data);
+    if (m.type==="queryProgress") {
+      const label="Loading Query 10M · "+m.loaded+" / "+m.total+" parts";
+      el("queryState").textContent=el("status").textContent=label;
+    }
     if (m.type==="scan") el("status").textContent="Scanning file · "+Math.round(m.fraction*100)+"%";
     if (m.type === "error") return failure(m.message);
     if (m.type==="paused" || m.type==="continued") {
@@ -201,6 +210,12 @@ function start(data) {
       points.push(m); draw();
     }
     if (m.type === "model") {
+      if (worker.queryDownload) {
+        worker.queryLoaded=true;
+        el("queryState").textContent="Loaded. Edit your request above to try another query without downloading again.";
+      } else if (modelWorker?.queryLoaded) {
+        el("queryState").textContent="Query 10M is available to load again.";
+      }
       modelWorker?.terminate();
       modelWorker=worker; model=m.bundle; job=undefined; busy=false; controls();
       const reason=model.training?.reason;
@@ -232,7 +247,9 @@ function start(data) {
         el("generate").disabled=true;
         notice("Generation stopped. Download and import the model to restart it.");
       };
-      if (data.examplePrompt) {
+      if (worker.queryLoaded) {
+        runQueryPrompt(data.examplePrompt);
+      } else if (data.examplePrompt) {
         el("prompt").value=data.examplePrompt;
         for (const key of GENERATION_KEYS) el(key).value=FIELDS[key].default;
         el("temperature").value=0;el("count").value=18;
@@ -250,6 +267,12 @@ function start(data) {
     }
     if (m.type === "generated") {
       busy=false; controls();
+      if (worker.queryPrompt) {
+        el("queryOutput").textContent=m.text.slice(worker.queryPrompt.length).trim() || "No SQL generated.";
+        el("queryOutput").hidden=false;
+        el("queryState").textContent="Query 10M · generated locally. Edit the request and run again.";
+        worker.queryPrompt=null;
+      }
       if (chatPrefix) {
         conversation=(chatPrefix+m.text.slice(chatPrefix.length).split("\n")[0]).slice(-6000);
         chatPrefix="";

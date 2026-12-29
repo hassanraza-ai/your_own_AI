@@ -1,7 +1,7 @@
 const prefix="your-own-ai-studio-";
-const version=prefix+"v2.0.1";
+const version=prefix+"v3.0.0-m1";
 const shell=["./","index.html","wiki.html","style.css","icon.svg","manifest.webmanifest",
-  "app.js","workspace.js","storage.js","settings.js","gallery.js","worker.js","engine.js","vendor/tf.min.js"];
+  "monitor.js","app.js","workspace.js","storage.js","settings.js","gallery.js","worker.js","engine.js","vendor/tf.min.js"];
 const allowed=new Set(shell.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener("install",event=>{
   event.waitUntil(caches.open(version).then(cache=>cache.addAll(shell.map(path=>new Request(path,{cache:"reload"})))));

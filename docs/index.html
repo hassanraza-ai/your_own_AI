@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Training studio</title>
-<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script defer src="./analytics-consent.js"></script></head>
+<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="workspace.js" defer></script><script defer src="./analytics-consent.js"></script></head>
 <body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span class="local"><b></b> Local runtime</span></nav></div></header>
 <main class="shell"><div class="mast"><div><p class="eyebrow">Language model workspace</p><h1>Training studio<span>.</span></h1>
 <p class="intro">Train a small transformer on your text, then try it and take the model with you.</p></div>
@@ -10,21 +10,30 @@
 <section><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link">Use sample</button></div>
 <label id="drop" class="drop" for="file"><span class="uploadIcon" aria-hidden="true">↑</span><strong>Choose a text file</strong><small>or drop it here · UTF-8 .txt · up to 8 MiB</small></label><input id="file" class="fileinput" type="file" accept="text/plain,.txt">
 <label class="field" for="corpus">Corpus <span id="chars">0 characters</span></label><textarea id="corpus" rows="5" placeholder="Paste your training text here…" spellcheck="false"></textarea>
+<details><summary>Samples and cleanup</summary>
+<div class="controls"><button id="dialogue" class="link">Load dialogue</button><button class="link" id="patterns">Load patterns</button></div>
+<p class="hint" id="stats">Use UTF-8 text. Cleanup trims lines and collapses extra spaces and blank lines.</p>
+<div class="controls"><button id="clean" class="secondary">Clean text</button><button id="undo" class="link" disabled>Undo cleanup</button></div></details>
 </section>
 <section class="setup"><div class="cardhead"><div><p class="eyebrow">Configuration</p><h2>Training setup</h2></div><a class="help" href="wiki.html#training" target="_blank" rel="noopener">Settings guide ↗</a></div>
 <fieldset id="settingsPanel"><label for="preset">Training template</label><select id="preset" aria-describedby="presetHint"></select><p class="hint" id="presetHint"></p>
-<div class="fields"><div><label for="tokenizer">Tokenization</label><select id="tokenizer"><option value="char">Characters</option><option value="bpe">Subwords (BPE)</option></select></div>
+<div class="fields"><div><label for="kind">Architecture</label><select id="kind"><option value="attention">Transformer</option><option value="mean">Causal mean</option></select></div><div><label for="tokenizer">Tokenization</label><select id="tokenizer"><option value="char">Characters</option><option value="bpe">Subwords (BPE)</option></select></div>
 <div><label for="backend">Training device</label><select id="backend"><option value="cpu">Local CPU</option><option value="gpu">Try WebGPU</option></select></div></div>
+<p class="hint">Causal mean replaces learned attention with equal weights across prior tokens and the current token. BPE groups frequent pairs.</p>
 <p class="hint">WebGPU loads a TensorFlow.js extension from jsDelivr and falls back to CPU if needed.</p>
 <details id="advanced"><summary>Customize training settings</summary><h3>Optimization</h3><div id="optimizerFields" class="fields"></div><h3>Architecture</h3><div id="architectureFields" class="fields"></div></details>
 <label><input type="checkbox" id="autosave" checked style="width:auto;height:auto"> Save recovery checkpoints on this device</label>
 <p class="hint" id="recoveryInfo" role="status">Resume with the same text. Each new run replaces the last recovery slot.</p>
 <div class="controls"><button class="link" id="resume">Resume latest</button><button class="link" id="forget">Clear recovery</button></div></fieldset>
-<div class="controls actions"><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div></section>
+<div class="controls actions"><button id="tune" disabled class="secondary">Fine-tune loaded model</button><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div><p class="hint">Fine-tuning keeps the loaded architecture and vocabulary. It starts a new optimizer with the selected training settings.</p></section>
 <section><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
 <p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
 <div class="genhead"><h3>Generation settings</h3><a class="help" href="wiki.html#sampling" target="_blank" rel="noopener">Sampling guide ↗</a></div>
 <fieldset id="samplingFields" class="fields"></fieldset><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre>
+<details><summary>Conversation playground</summary>
+<p class="hint">A small text predictor can invent answers. Try a dialogue dataset. Only the last context window affects each reply.</p>
+<pre id="messages" role="log" hidden></pre><label for="chat">Your message</label><textarea rows="2" maxlength="1000" id="chat"></textarea>
+<div class="controls"><button class="secondary" id="send" disabled>Send</button><button class="link" id="reset">Reset chat</button></div></details>
 <details id="lens" hidden><summary>Explore the network</summary>
 <p class="hint">Enter a prompt above, then choose a decoder block and head. Each block combines earlier tokens before predicting what comes next.</p>
 <div id="network" class="flow"></div><div class="controls"><label for="head">Attention head</label><select id="head"></select><button class="secondary" id="inspect">Inspect prompt</button></div>
@@ -40,5 +49,12 @@
 <div><dt>Decoder blocks / heads</dt><dd id="planLayers"></dd></div>
 <div><dt>Context window</dt><dd id="planContext"></dd></div>
 <div><dt>Validation share</dt><dd id="planSplit"></dd></div></dl>
-<p>Your text and weights stay in this browser. Save the model before closing the tab.</p></section></aside></div>
+<p>Your text and weights stay in this browser. Save a named model or download a backup.</p></section>
+<section id="library"><p class="eyebrow">On this device</p><h2>Library</h2>
+<p class="hint">Saved data is available to this browser profile and can be cleared by the browser. Download important work. Avoid shared devices.</p>
+<label for="recordName">Name</label><input id="recordName" type="text" maxlength="64" placeholder="River study">
+<div class="controls"><button class="link" id="saveText">Save dataset</button><button class="link" disabled id="saveModel">Save model</button></div>
+<label for="records">Saved items</label><select id="records"></select>
+<div class="controls"><button class="secondary" id="loadItem">Load</button><button class="link" id="exportItem">Download</button><button class="link" id="removeItem">Delete</button></div>
+<p role="status" class="hint" id="libraryStatus"></p></section></aside></div>
 <p id="notice" role="alert" hidden></p></main><footer class="shell"><privacy-settings></privacy-settings></footer></body></html>

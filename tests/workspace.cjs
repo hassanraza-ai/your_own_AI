@@ -39,7 +39,7 @@ function mount(full=false) {
   };
   const parts=["settings","app","gallery","workspace"];
   if (full) {
-    parts.push("monitor","studio");
+    parts.push("monitor","studio","tasks");
     el("zoom").value="1";el("backend").value="cpu";el("tokenizer").value="char";el("kind").value="attention";
   }
   const code=parts.map(name=>read(name+".js")).join("\n");
@@ -187,4 +187,23 @@ test("Library runs a built-in through the active worker without writing personal
   assert.equal(worker.data.stops[0],"\n");
   assert.equal(worker.data.settings.temperature,0);
   assert.equal(records.size,0);
+});
+
+test("Lite and local task controls work without starting a worker",()=>{
+  const {el,workers}=mount(true);
+  el("backend").value="gpu";el("tokenizer").value="bpe";
+  el("liteSetup").click();
+  assert.equal(el("backend").value,"cpu");
+  assert.equal(el("tokenizer").value,"char");
+  assert.equal(+el("batchSize").value,1);
+  assert.equal(+el("workload").value,0);
+  el("docExample").click();
+  assert.match(el("extract").textContent,/beside the pond/);
+  assert.match(el("evidence").children[0].textContent,/Garden guide/);
+  el("eraseSources").click(); assert.equal(el("extract").textContent,"");
+  el("classSample").click();
+  assert.equal(el("prediction").textContent,"Shipping");
+  assert.match(el("classStats").textContent,/3 held-out/);
+  el("clearClass").click();assert.equal(el("classify").disabled,true);
+  assert.equal(workers.length,0);
 });

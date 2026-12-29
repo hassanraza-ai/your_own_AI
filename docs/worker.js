@@ -115,8 +115,8 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
   const config=prior?.config || checkedValues([...ARCH_KEYS,...DESIGN_KEYS],options);
   if (!prior && kind==="mean") Object.assign(config,{kind,heads:1});
   const {context,width,layers}=config;
-  Object.assign(options,config);
   Object.assign(config,checkedValues(DESIGN_KEYS,{...defaultsFor(DESIGN_KEYS),...config}));
+  Object.assign(options,config);
   const data=prepare(text,validationPercent,context,mode,prior,options.merges);
   if (batchSize*context*(data.vocab.length+layers*(width*(6+config.expansion)+context*config.heads))>4000000)
     throw Error("Reduce batch size or context to fit the training memory budget.");
@@ -200,7 +200,7 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
         }
       }
     }
-    return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),datasetId:digest,bestStep,validationLoss:best,unknown,
+    return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),datasetId:digest,target:steps,bestStep,validationLoss:best,unknown,
       trainTokens:data.train.length,validationTokens:data.valid.length,history}};
   } finally {optimizer.dispose();model.dispose();}
 }
@@ -231,7 +231,13 @@ self.onmessage=async ({data})=>{
     if (data.type==="train" || data.type==="load") {
       controls={paused:false,stop:false,save:false};
       const bundle=data.type==="train" ? await run(data) : restoreBundle(data.json);
-      if (data.benchmark) return postMessage({type:"benchmark",rate:bundle.training.history.at(-1).rate,backend:tf.getBackend(),device:bundle.training.backend});
+      if (data.benchmark) return postMessage({type:"benchmark",target:bundle.training.target,rate:bundle.training.history.at(-1).rate,backend:tf.getBackend(),device:bundle.training.backend});
+      // Keep the comparison fingerprint in the local run record only.
+      let datasetId;
+      if (data.type==="train") {
+        datasetId=bundle.training.datasetId;
+        delete bundle.training.datasetId;
+      }
       const restored=restore(bundle);
       active?.dispose(); active=restored;
       let comparison;
@@ -244,7 +250,7 @@ self.onmessage=async ({data})=>{
           comparison={prompt,before:before.generate(prompt,16,0),after:active.generate(prompt,16,0)};
         } finally {before.dispose();}
       }
-      postMessage({type:"model",bundle,comparison,resources:resources(active)});
+      postMessage({type:"model",bundle,comparison,datasetId,resources:resources(active)});
     }
     if (data.type==="inspect") {
       const view=active.inspect(data.prompt,data.layer,data.head);

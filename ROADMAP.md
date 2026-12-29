@@ -1,5 +1,7 @@
 # Your Own AI • Studio roadmap
 
+The current release is [Studio 3.0](studio-3/README.md). The original milestones below document the previous release.
+
 Help learners train, understand and reuse a small language model on their own device. Keep the first run simple. Preserve the GitHub Pages entry point, the offline HTML build, existing model files and the repository license.
 
 ## Delivery sequence

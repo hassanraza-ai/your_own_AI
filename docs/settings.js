@@ -48,7 +48,15 @@ Object.assign(FIELDS,RUN_FIELDS);
 const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed","dropout","merges",...Object.keys(RUN_FIELDS)];
 const ARCH_KEYS = ["context","width","heads","layers"];
 const TRAIN_KEYS = [...OPTIMIZER_KEYS,...ARCH_KEYS,...DESIGN_KEYS];
-const GENERATION_KEYS = ["temperature","count","topK"];
+const SAMPLING={
+  topP:{label:"Top-p",min:0.01,max:1,decimal:true,default:1,hint:"Keep the smallest set reaching this probability mass."},
+  repetition:{label:"Repetition penalty",min:1,max:3,decimal:true,default:1,hint:"Dampen scores of tokens in context. One disables."},
+  presence:{label:"Presence penalty",min:-2,max:2,decimal:true,default:0,hint:"Subtract once for each seen token."},
+  frequency:{label:"Frequency penalty",min:-2,max:2,decimal:true,default:0,hint:"Subtract per occurrence in context."},
+  sampleSeed:{label:"Generation seed",min:-1,max:2147483647,default:-1,hint:"Use −1 for fresh randomness, zero or higher to repeat."}
+};
+Object.assign(FIELDS,SAMPLING);
+const GENERATION_KEYS = ["temperature","count","topK",...Object.keys(SAMPLING)];
 const defaultsFor = keys => Object.fromEntries(keys.map(k => [k,FIELDS[k].default]));
 const CONFIG = Object.freeze({...defaultsFor(ARCH_KEYS), expansion:2});
 const PRESETS = {

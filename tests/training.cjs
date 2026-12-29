@@ -50,3 +50,17 @@ test("inspection is causal, normalized and read-only",async()=>{
   assert.deepEqual(before,m.snapshot());
   m.dispose();
 });
+
+test("causal mean supports continuation and fine-tuning with a fixed vocabulary",async()=>{
+  const opts={...settings,steps:10};
+  const source=await api.train({text,settings:opts,kind:"mean"});
+  const next=await api.train({text:"Ω"+text,settings:opts,source});
+  assert.equal(next.training.unknown,1);
+  assert.equal(next.config.kind,"mean");
+  assert.deepEqual(next.vocab,source.vocab);
+  const m=api.restore(JSON.parse(JSON.stringify(next)));
+  assert.equal(m.inspect("abc").matrix,undefined);
+  assert(m.generate("a",4,0).length>=5);
+  m.dispose();
+  await assert.rejects(api.train({text:"Ω".repeat(600),settings:opts,source}),/match/);
+});

@@ -38,7 +38,7 @@ async function fingerprint(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).join(".");
 }
 
-async function train({text,settings,mode,source,recovery,save}) {
+async function train({text,settings,mode,kind,source,recovery,save}) {
   const options=checkedValues(TRAIN_KEYS,recovery?.options || settings);
   const {steps,batchSize,learningRate,validationPercent,seed}=options;
   const digest=save || recovery ? await fingerprint(text) : null;
@@ -47,6 +47,7 @@ async function train({text,settings,mode,source,recovery,save}) {
   const initial=recovery?.latest || source;
   const prior=initial ? restore(initial) : null;
   const config=prior?.config || {...checkedValues(ARCH_KEYS,options),expansion:CONFIG.expansion};
+  if (!prior && kind==="mean") Object.assign(config,{kind,heads:1});
   const {context,width,layers}=config;
   Object.assign(options,config);
   const data=prepare(text,validationPercent,context,mode,prior);
@@ -58,7 +59,7 @@ async function train({text,settings,mode,source,recovery,save}) {
   const optimizer=tf.train.adam(learningRate);
   const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
   const validate=()=>scalar(tf.tidy(()=>model.loss(data.valid,offsets)));
-  const bundle={format:data.merges.length?SUBWORD_FORMAT:FORMAT,config,vocab:data.vocab,merges:data.merges};
+  const bundle={format:data.merges.length || config.kind?SUBWORD_FORMAT:FORMAT,config,vocab:data.vocab,merges:data.merges};
   const start=recovery?.step || 0;
   const end=start===steps ? start+steps : steps;
   options.steps=end;

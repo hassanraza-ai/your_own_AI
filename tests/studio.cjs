@@ -14,7 +14,7 @@ test("control IDs, script order and offline shell agree",()=>{
     for (const [,id] of read(name).matchAll(/el\("([^"]+)"\)/g)) assert(ids.includes(id)||fields.includes(id),id);
   }
   const scripts=Array.from(html.matchAll(/<script src="([^"]+)"/g),m=>m[1]);
-  assert.deepEqual(scripts,["settings.js","storage.js","app.js","gallery.js","workspace.js"]);
+  assert.deepEqual(scripts,["settings.js","storage.js","app.js","gallery.js","workspace.js","monitor.js"]);
   new vm.Script(scripts.map(read).join("\n"));
   const shell=vm.runInNewContext(read("sw.js").split("const allowed")[0]+";shell");
   for (const name of [...scripts,"worker.js","engine.js","wiki.html","index.html","style.css","manifest.webmanifest","icon.svg"])

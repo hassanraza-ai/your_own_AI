@@ -81,3 +81,11 @@ nav,.genhead{display:flex;align-items:center;gap:18px}nav a,.help,.wiki a{color:
 .builtins{border-block:1px solid var(--line);margin-top:16px;padding-bottom:4px}
 .builtins select{width:100%;margin-bottom:10px}
 .launch a{color:inherit;text-underline-offset:3px}
+
+.taskPanel{margin-bottom:22px;overflow-wrap:anywhere}
+.taskColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.taskColumns input,.taskColumns select{display:block;width:100%;margin:7px 0 13px}
+.taskColumns :is(#extract,#prediction){font-size:19px;line-height:1.5;font-weight:600}
+#evidence:not(:empty),#draft:not(:empty){border-left:3px solid var(--accent);padding:14px;background:var(--surface);font-size:14px;line-height:1.55;white-space:pre-wrap}
+#rail{max-height:calc(100vh - 38px);overflow:auto}
+@media(max-width:760px){.taskColumns{grid-template-columns:minmax(0,1fr)}}

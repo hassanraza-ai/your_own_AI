@@ -44,6 +44,14 @@ Use Lite for a small CPU baseline. A new run still starts with Balanced unless t
 
 A long-context or high-memory validation pass processes the eight windows individually. WebGPU combines pending loss tensors for at most eight updates per readback, flushing at evaluations. The CPU remains available offline. To avoid a second decoder allocation the automatic comparison is omitted for models with at least one million parameters or at least 512 context tokens.
 
+### Query 10M checkpoint
+
+The Library example uses a 320-wide decoder with eight blocks, four heads, 32 learned positions, untied embeddings, ReLU, RMS normalization and a 231-token BPE vocabulary plus unknown. Its parameter count is 10,000,000. The width selector now includes 320 with the same allocation constraints.
+
+Run `OPENBLAS_NUM_THREADS=2 python3 scripts/train_query10m.py` from a checkout with NumPy installed to regenerate the synthetic data, train from scratch, evaluate the quantized checkpoint and write the assets. This overwrites the files in `docs/models/query-10m/`. Floating-point results may vary across machines. Use `YOAI_QUERY=1 node --test tests/query10m.cjs` to verify browser-runtime generation after any change.
+
+The optional worker loader reads the manifest plus fourteen base64-encoded int8 parts with one scale per tensor. It checks dimensions, total length and the SHA-256 digest when Web Crypto is available. It repacks the result as ordinary v4 float32 weights for import, export, fine-tuning and inspection. The PWA shell and standalone builder exclude the checkpoint to preserve the lightweight path. The desktop launcher serves only the named model files.
+
 ### Streaming
 
 Set `file` on the training request to a local UTF-8 Blob of at most 512 MiB. Character mode only. The worker splits near the requested byte percentage, moves boundaries past UTF-8 continuations and LF, normalizes newlines and scans the file for invalid text. It stores ranges near 256 KiB, combining short tails, plus the training alphabet and the first validation block. Recovery uses a fingerprint of the split and ordered block hashes. The file itself is never included in checkpoints. Reselect it on resume.

@@ -45,7 +45,7 @@ function updatePlan() {
   el("presetHint").textContent = match ? PRESETS[match].hint : "Custom settings. Choose a template to restore its defaults.";
   el("planTitle").textContent = match ? PRESETS[match].name : "Custom setup";
   el("planSteps").textContent = el("steps").value || "—";
-  el("planLayers").textContent = values.layers + " / " + values.heads;
+  el("planLayers").textContent = values.layers + " / " + (el("kind").value==="mean"?"mean":values.heads);
   el("planContext").textContent = values.context + " tokens";
   el("planSplit").textContent = el("validationPercent").value ? values.validationPercent + "%" : "—";
 }
@@ -82,6 +82,10 @@ function notice(message) {
 }
 function controls() {
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
+  for (const id of ["loadItem","dialogue","patterns","clean","reset","chat"]) el(id).disabled=busy;
+  el("head").disabled=busy || model?.config.kind==="mean";
+  el("tune").disabled=el("saveModel").disabled=!model || busy;
+  el("send").disabled=!modelWorker || busy;
   el("inspect").disabled=!modelWorker || busy;
   el("generate").disabled = !modelWorker || busy;
   el("download").disabled = !model;
@@ -107,6 +111,7 @@ function cleanJob() {
   job?.terminate(); job = undefined; busy=false; controls();
 }
 function failure(message) {
+  chatPrefix="";
   cleanJob(); el("status").textContent=model ? "Previous model ready" : "Stopped"; notice(message);
 }
 function start(data) {
@@ -148,7 +153,7 @@ function start(data) {
       modelWorker?.terminate();
       modelWorker=worker; model=m.bundle; job=undefined; busy=false; controls();
       el("status").textContent=data.type==="load" ? "Imported model ready" : "Model ready";
-      buildNetwork();
+      resetConversation(); buildNetwork();
       el("compare").hidden=!m.comparison;
       if (m.comparison) {
         el("compared").textContent="16 greedy tokens from "+JSON.stringify(m.comparison.prompt)+" · best step "+model.training.bestStep;
@@ -157,7 +162,7 @@ function start(data) {
       }
       const meta=model.training;
       const {context,layers,heads,width}=model.config;
-      el("activeSpec").textContent="Loaded model · " + context + "-token context · width " + width + " · " + layers + " blocks · " + heads + " heads";
+      el("activeSpec").textContent=(model.config.kind==="mean"?"Causal mean":"Transformer")+" · "+(model.merges?.length?"BPE":"characters")+" · " + context + "-token context · width " + width + " · " + layers + " blocks · " + heads + " heads";
       el("activeSpec").hidden=false;
       if (Number.isInteger(meta?.bestStep) && Number.isFinite(meta?.validationLoss)) {
         el("progressText").textContent="Checkpoint · step "+meta.bestStep;
@@ -172,13 +177,30 @@ function start(data) {
     }
     if (m.type==="inspection") {busy=false;controls();showInspection(m);}
     if (m.type === "generated") {
-      busy=false; controls(); el("output").textContent=m.text; el("output").hidden=false;
+      busy=false; controls();
+      if (chatPrefix) {
+        conversation=(chatPrefix+m.text.slice(chatPrefix.length).split("\n")[0]).slice(-6000);
+        chatPrefix="";
+        el("messages").textContent=conversation; el("messages").hidden=false; el("chat").value="";
+        el("status").textContent="Model ready";
+        return;
+      }
+      el("output").textContent=m.text; el("output").hidden=false;
       el("status").textContent="Model ready";
     }
   };
   worker.postMessage(data);
 }
-function count() { el("chars").textContent=Array.from(el("corpus").value).length.toLocaleString()+" characters"; }
+let previousText=null;
+function count(allowUndo=false) {
+  if (allowUndo!==true) previousText=null;
+  el("undo").disabled=previousText===null || busy;
+  const text=el("corpus").value;
+  let chars=0,lines=1;
+  for (const c of text) {chars++; if (c==="\n") lines++;}
+  el("chars").textContent=chars.toLocaleString()+" characters";
+  el("stats").textContent=lines.toLocaleString()+" lines · "+new TextEncoder().encode(text).length.toLocaleString()+" bytes. Cleanup trims lines and collapses extra spaces and blank lines.";
+}
 async function readText(file) {
   if (!file || busy) return;
   try {
@@ -193,14 +215,13 @@ el("drop").ondragover = e => {e.preventDefault(); el("drop").classList.add("acti
 el("drop").ondragleave = () => el("drop").classList.remove("active");
 el("drop").ondrop = e => {e.preventDefault(); el("drop").classList.remove("active"); readText(e.dataTransfer.files[0]);};
 el("corpus").oninput=count;
-el("example").onclick=() => { el("corpus").value=sample; count(); };
 el("train").onclick=() => {
-  if (Array.from(el("corpus").value).length < 512) return notice("Add at least 512 characters or choose Use sample.");
+  if (el("corpus").value.length < 512) return notice("Add at least 512 characters or choose Use sample.");
   const settings = validatedControls(TRAIN_KEYS);
   if (settings) start(trainingRequest(settings));
 };
 function trainingRequest(settings) {
-  return {type:"train",text:el("corpus").value,settings,mode:el("tokenizer").value,
+  return {type:"train",text:el("corpus").value,settings,kind:el("kind").value,mode:el("tokenizer").value,
     gpu:el("backend").value==="gpu",save:el("autosave").checked};
 }
 el("resume").onclick=async ()=>{
@@ -263,6 +284,7 @@ function buildNetwork() {
     flow.append(button);
   }
   flow.append(" → "+model.vocab.length+" outputs");
+  el("head").disabled=model.config.kind==="mean";
   el("head").replaceChildren();
   for (let i=0;i<heads;i++) el("head").add(new Option(i+1,i));
 }
@@ -301,3 +323,4 @@ function showInspection({view,top}) {
   });
 }
 initSettings(); draw(); controls();
+

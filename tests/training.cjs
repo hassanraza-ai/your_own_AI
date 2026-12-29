@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const tf=require("../docs/vendor/tf.min.js");
 const sources=["settings","engine","worker"].map(name=>fs.readFileSync(require.resolve("../docs/"+name+".js"),"utf8"));
 const messages=[];
-const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode,modelCost,scheduledRate})",{
+const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode,modelCost,scheduledRate,sampleToken,stopBoundary})",{
   importScripts(){},self:{crypto:globalThis.crypto},crypto:globalThis.crypto,tf,TextEncoder,Int32Array,Float32Array,performance,
   postMessage(m){messages.push(structuredClone(m));}
 });
@@ -99,4 +99,18 @@ test("all optimizers resume accumulated batches and keep scheduled rates",async(
     assert(Math.abs(api.scheduledRate(opts,12,12)-opts.learningRate*0.1)<1e-9);
     assert(Math.abs(full.training.history.at(-1).valid-resumed.training.history.at(-1).valid)<1e-4);
   }
+});
+
+test("sampling penalties, nucleus filtering, stop sequences and repeatable generation",async()=>{
+  assert.equal(api.sampleToken([2,1.9],[1],()=>0,0,0,{repetition:2}).id,1);
+  assert.equal(api.sampleToken([2,1],[1,1],()=>0,0,0,{frequency:0.6}).id,1);
+  assert.equal(api.sampleToken([2,1],[],()=>0.99,1,0,{topP:0.05}).id,0);
+  assert.equal(api.stopBoundary("abEN",["END"],false).text,"ab");
+  assert.equal(api.stopBoundary("abEND!",["END"],true).text,"ab");
+  const m=api.restore(await api.train({text,settings}));
+  const generate=opts=>m.generate("abc",24,1,Math.random,0,null,{sampleSeed:42,...opts});
+  const result=generate({});
+  assert.equal(generate({}),result);
+  assert.equal(generate({stops:[result.slice(3,6)]}),"abc");
+  m.dispose();
 });

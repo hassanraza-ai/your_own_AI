@@ -1,10 +1,31 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Training studio</title>
+<meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Studio 3.0</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script src="monitor.js" defer></script><script defer src="./analytics-consent.js"></script></head>
-<body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span id="localBadge" class="local"><b></b> Local runtime</span></nav></div></header>
-<main class="shell"><div class="mast"><div><p class="eyebrow">Your Own AI / Training studio</p><h1>Train on your words<span>.</span></h1>
+<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script src="monitor.js" defer></script><script src="studio.js" defer></script><script defer src="./analytics-consent.js"></script></head>
+<body id="overview"><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span id="localBadge" class="local"><b></b> Local runtime</span></nav></div></header>
+<main class="shell">
+<div class="toolbar">
+<button class="secondary" id="toggleRail" aria-controls="rail" aria-expanded="true">☰ Workspace</button>
+<div class="switcher"><button id="simpleMode">Simple</button><button id="advancedMode">Advanced</button></div>
+<button class="link" id="preferences">Appearance</button></div>
+<div class="studioGrid"><nav id="rail" aria-label="Workspace">
+<a href="#overview">Overview</a><a href="#dataset">Dataset</a><a href="#setup">Model builder</a>
+<a href="#monitor">Live monitor</a><a href="#hardware">Hardware</a><a href="#experiments">Experiments</a>
+<a href="#library">Library</a><a href="#playground">Playground</a><a href="#lens" id="goInspect">Inspector</a>
+<a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a></nav>
+<div class="studioBody">
+<details id="appearance"><summary>Workspace settings</summary>
+<div class="fields">
+<label>Theme<select id="theme"><option>System</option><option>Light</option><option>Dark</option></select></label>
+<label>Accent<select id="accent"><option>Forest</option><option>Ocean</option><option>Plum</option></select></label>
+<label>Density<select id="density"><option>Comfortable</option><option>Compact</option></select></label>
+<label>Monitor width (%)<input id="split" type="range" min="33" max="60" value="42"></label>
+<label>Monitor layout<select id="layout"><option>Monitor first</option><option>Hardware first</option><option>Design first</option></select></label>
+<label>Live readings<select id="readings"><option>All</option><option>Essential</option><option>Chart only</option></select></label>
+<label>Refresh limit<select id="cadence"><option value="0">Each evaluation</option><option value="500">Twice per second</option><option value="2000">Every 2 seconds</option></select></label></div>
+<p class="hint">Layout is saved on this device. Alt+M focuses the monitor. Alt+B opens the builder. Alt+P opens the playground.</p>
+<button id="resetLayout" class="secondary">Reset layout</button></details><div class="mast"><div><p class="eyebrow">Your Own AI / Studio 3.0</p><h1>Train on your words<span>.</span></h1>
 <p class="intro">Build a small language model in your browser. Watch it learn, inspect a prediction and keep the weights.</p></div>
 <button id="open" class="secondary">Import model ↗</button><input id="modelFile" hidden type="file" accept=".json,application/json"></div>
 <div class="launch"><div><p class="eyebrow">First experiment</p><h2>Teach a pattern</h2>
@@ -14,7 +35,7 @@
 <p>Two studio examples trained on repeating sequences. Load one to inspect its predictions or fine-tune it.</p>
 <div class="controls"><button class="secondary" id="colors">Colors · Transformer</button><button class="secondary" id="sky">Night sky · Causal mean</button></div></div></div>
 <div class="workspace"><div class="column">
-<section><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link">Use sample</button></div>
+<section id="dataset"><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link">Use sample</button></div>
 <label id="drop" class="drop" for="file"><span class="uploadIcon" aria-hidden="true">↑</span><strong>Choose a text file</strong><small>or drop it here · UTF-8 .txt · up to 8 MiB</small></label><input id="file" class="fileinput" type="file" accept="text/plain,.txt">
 <label class="field" for="corpus">Corpus <span id="chars">0 characters</span></label><textarea id="corpus" rows="5" placeholder="Paste your training text here…" spellcheck="false"></textarea>
 <details><summary>Samples and cleanup</summary>
@@ -22,8 +43,10 @@
 <p class="hint" id="stats">Use UTF-8 text. Cleanup trims lines and collapses extra spaces and blank lines.</p>
 <div class="controls"><button id="clean" class="secondary">Clean text</button><button id="undo" class="link" disabled>Undo cleanup</button></div></details>
 </section>
-<section class="setup"><div class="cardhead"><div><p class="eyebrow">Configuration</p><h2>Training setup</h2></div><a class="help" href="wiki.html#training" target="_blank" rel="noopener">Settings guide ↗</a></div>
-<fieldset id="settingsPanel"><label for="preset">Training template</label><select id="preset" aria-describedby="presetHint"></select><p class="hint" id="presetHint"></p>
+<section class="setup" id="setup"><div class="cardhead"><div><p class="eyebrow">Configuration</p><h2>Training setup</h2></div><a class="help" href="wiki.html#training" target="_blank" rel="noopener">Settings guide ↗</a></div>
+<fieldset id="settingsPanel">
+<details class="pro"><summary>Saved presets</summary><label for="presetName">Configuration name</label><input id="presetName" maxlength="50">
+<div class="controls"><button id="savePreset" class="secondary">Save preset</button><select aria-label="Saved preset" id="presetList"></select><button class="link" id="applyPreset">Apply</button><button class="link" id="deletePreset">Delete</button></div></details><label for="preset">Training template</label><select id="preset" aria-describedby="presetHint"></select><p class="hint" id="presetHint"></p>
 <div class="fields"><div><label for="kind">Architecture</label><select id="kind"><option value="attention">Transformer</option><option value="mean">Causal mean</option></select></div><div><label for="tokenizer">Tokenization</label><select id="tokenizer"><option value="char">Characters</option><option value="bpe">Subwords (BPE)</option></select></div>
 <div><label for="backend">Training device</label><select id="backend"><option value="cpu">Local CPU</option><option value="gpu">Try WebGPU</option></select></div></div>
 <p class="hint">Causal mean replaces learned attention with equal weights across prior tokens and the current token. BPE groups frequent pairs.</p>
@@ -35,7 +58,7 @@
 <div class="controls actions"><button id="benchmark" class="link">Benchmark</button><button id="tune" disabled class="secondary">Fine-tune loaded model</button><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div><p id="benchmarkResult" role="status" class="hint"></p>
 <div id="runActions" class="controls" hidden><button id="pauseRun" class="secondary">Pause</button><button id="saveRun" class="secondary">Save checkpoint</button><button id="stopRun" class="secondary">Finish now</button></div>
 <p class="hint">Fine-tuning keeps the loaded architecture and vocabulary. It starts a new optimizer with the selected training settings.</p></section>
-<section><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
+<section id="playground"><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
 <p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
 <div class="genhead"><h3>Generation settings</h3><a class="help" href="wiki.html#sampling" target="_blank" rel="noopener">Sampling guide ↗</a></div>
 <fieldset id="samplingFields" class="fields"></fieldset><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre><p class="hint" id="tokenInfo" hidden></p>
@@ -49,15 +72,15 @@
 <div id="inspection" hidden><h3>Next token</h3><p class="hint">Top six probabilities before temperature and top-k filtering. Unknown tokens are excluded.</p>
 <div id="odds"></div><div id="attention"><h3>Attention</h3><p class="hint">Rows read from columns. Darker cells carry more weight. Showing up to the last 16 tokens. Scroll for earlier columns.</p><div class="scroll" tabindex="0"><table id="heat"></table></div></div></div>
 </details></section>
-</div><aside><section class="monitor" id="monitor"><div class="cardhead"><div><p class="eyebrow">Session</p><h2>Training monitor</h2></div><span class="signal" aria-hidden="true">▂▄▆</span></div>
+</div><aside><section class="monitor" id="monitor"><div class="cardhead"><div><p class="eyebrow">Session</p><h2>Training monitor</h2></div><button id="focusMonitor" class="secondary">Expand</button></div>
 <div class="monitorbody"><div class="stateline"><strong id="status" role="status">Idle</strong><span id="progressText">0 steps</span></div><progress id="bar" max="100" value="0" aria-label="Training progress"></progress>
 <div class="metrics"><div>Training loss<strong id="loss">—</strong></div><div>Validation loss<strong id="val">—</strong></div></div>
-<p class="hint" id="runtime"></p><p class="hint" id="eta"></p><div class="readings" id="liveMetrics"></div>
+<p class="hint" id="runtime"></p><p class="hint" id="eta"></p><div class="readings" id="liveMetrics"></div><p id="coach" class="hint" role="status"></p>
 <canvas id="chart" width="560" height="180" aria-label="Validation loss by training step"></canvas><div class="legend"><b></b> Validation loss</div><details hidden id="compare"><summary>Before and after training</summary><p class="hint" id="compared"></p><h3>Starting model</h3><pre id="before"></pre><h3>Best checkpoint</h3><pre id="after"></pre></details></div></section>
 <section id="hardware"><div class="cardhead"><div><p class="eyebrow">Device</p><h2>Resources</h2></div><button class="link" id="refreshDevice">Refresh</button></div>
 <div id="hardwareMetrics" class="readings"></div>
 <p class="hint">Tensor bytes track the current worker. Device RAM is approximate capacity. Browser storage covers this whole origin. A dash means no reading is available.</p></section>
-<section class="spec"><p class="eyebrow">Next training run</p><h2 id="planTitle">Balanced</h2><dl>
+<section class="spec" id="design"><p class="eyebrow">Next training run</p><h2 id="planTitle">Balanced</h2><dl>
 <div><dt>Training steps</dt><dd id="planSteps"></dd></div>
 <div><dt>Decoder blocks / heads</dt><dd id="planLayers"></dd></div>
 <div><dt>Context window</dt><dd id="planContext"></dd></div>
@@ -70,4 +93,13 @@
 <label for="records">Saved items</label><select id="records"></select>
 <div class="controls"><button class="secondary" id="loadItem">Load</button><button class="link" id="exportItem">Download</button><button class="link" id="removeItem">Delete</button></div>
 <p role="status" class="hint" id="libraryStatus"></p></section></aside></div>
-<p id="notice" role="alert" hidden></p></main><footer class="shell"><span id="offline"></span> <privacy-settings></privacy-settings></footer></body></html>
+<section id="experiments"><div class="cardhead"><div><p class="eyebrow">Experiments</p><h2>Run history</h2></div><button class="secondary" id="clearRun">Delete selected run</button></div>
+<label><input type="checkbox" id="archive"> Save future runs and model weights locally</label>
+<p class="hint">Stores up to 12 recent runs on this device, including generated samples. The oldest is replaced when full. Download important models separately. A run can memorize text.</p>
+<div class="fields"><label>Primary<select id="runA"></select></label><label>Compare with<select id="runB"></select></label>
+<label>Metric<select id="metric"></select></label><label>Recent history<select id="zoom"><option value="1">All steps</option><option value="2">Last half</option><option value="4">Last quarter</option></select></label></div>
+<p class="hint" id="runSummary"></p><canvas tabindex="0" id="trend" width="960" height="250" aria-label="Run history by step. Use arrow keys to inspect values."></canvas>
+<p id="cursor" class="hint" role="status"></p><div id="samples" class="fields"></div>
+<div class="controls"><button class="secondary" id="duplicate">Copy settings</button><button class="secondary" id="restoreRun">Load weights</button>
+<button class="link" id="csv">Metrics CSV ↓</button><button class="link" id="reportRun">Report JSON ↓</button></div></section>
+</div></div><p id="notice" role="alert" hidden></p></main><footer class="shell"><span id="offline"></span> <privacy-settings></privacy-settings></footer></body></html>

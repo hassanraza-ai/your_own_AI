@@ -12,7 +12,7 @@
 <div class="studioGrid"><nav id="rail" aria-label="Workspace">
 <a href="#overview">Overview</a><a href="#dataset">Dataset</a><a href="#setup">Model builder</a>
 <a href="#monitor">Live monitor</a><a href="#hardware">Hardware</a><a href="#experiments">Experiments</a>
-<a href="#documents">Document Q&amp;A</a><a href="#library">Library</a><a href="#playground">Playground</a><a href="#lens" id="goInspect">Inspector</a>
+<a href="#documents">Document Q&amp;A</a><a href="#classification">Classifier</a><a href="#library">Library</a><a href="#playground">Playground</a><a href="#lens" id="goInspect">Inspector</a>
 <a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a></nav>
 <div class="studioBody">
 <details id="appearance"><summary>Workspace settings</summary>
@@ -133,6 +133,21 @@
 <p class="hint">The first result is a matching sentence. Optional drafts use the loaded decoder and can be wrong. Check the source.</p>
 <h3>Matching sentence</h3><p id="extract" role="status"></p>
 <div id="evidence"></div><p id="draft" role="status"></p></div></div></section>
+<section id="classification" class="taskPanel">
+<div class="cardhead"><div><p class="eyebrow">Local training · CPU</p><h2>Text classifier</h2></div>
+<button id="classSample" class="secondary">Try an example</button></div>
+<div class="taskColumns"><div>
+<label for="labeled">Training examples</label>
+<p class="hint">One Label | example per line. Use 2–32 labels with at least three rows each. The last fifth of each label, rounded up, is set aside for testing.</p>
+<textarea id="labeled" maxlength="200000" rows="7" placeholder="Billing | my payment failed"></textarea>
+<div class="controls"><button class="primary" id="fitClass">Train classifier</button><button class="link" id="clearClass">Clear classifier</button></div>
+<p id="classStats" role="status"></p><pre id="classErrors"></pre>
+<p class="hint">A small test set can overstate accuracy. Review the first eight errors above and try new wording.</p></div>
+<div><label for="unlabeled">Text to classify</label><textarea id="unlabeled" maxlength="3000" rows="3"></textarea>
+<div class="controls"><button id="classify" class="primary" disabled>Classify</button><button class="secondary" disabled id="exportClass">Export classifier</button></div>
+<p id="prediction" role="status"></p><pre id="classScores"></pre>
+<p class="hint">Scores show relative word matches and class frequency. They are not calibrated confidence. Exported JSON includes learned words, counts and labels.</p>
+<label for="importClass">Import classifier JSON</label><input id="importClass" type="file" accept=".json,application/json"></div></div></section>
 <section id="experiments"><div class="cardhead"><div><p class="eyebrow">Experiments</p><h2>Run history</h2></div><button class="secondary" id="clearRun">Delete selected run</button></div>
 <label><input type="checkbox" id="archive"> Save future runs and model weights locally</label>
 <p class="hint">Stores up to 12 recent runs on this device, including generated samples. The oldest is replaced when full. Download important models separately. A run can memorize text.</p>

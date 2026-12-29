@@ -101,24 +101,89 @@ function updateWeights(model,data,rng,o,optimizer,rate,measure) {
   });
 }
 
-async function train({text,settings,mode,kind,source,recovery,save,benchmark=false}) {
+// Scan once for vocabulary, deterministic byte ranges and a recovery fingerprint.
+// Keep only the current character block and a bounded validation prefix resident.
+async function prepareStream(file,options,source,blockBytes=262144) {
+  if (!file || file.size<512 || file.size>512*1024*1024) throw Error("Stream a UTF-8 file of 512 bytes to 512 MiB.");
+  if (source?.merges?.length) throw Error("Stream training requires a character checkpoint.");
+  const decode=bytes=>new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes).replace(/\r\n?/g,"\n");
+  async function boundary(n) {
+    if (n>=file.size) return file.size;
+    const bytes=new Uint8Array(await file.slice(n,n+5).arrayBuffer());
+    let i=0;
+    while ((bytes[i]&192)===128 && i<3) i++;
+    if (bytes[i]===10) i++;
+    return n+i;
+  }
+  const split=await boundary(Math.floor(file.size*(100-options.validationPercent)/100));
+  const symbols=new Set(source?.vocab||[]), ranges=[],digests=[];
+  let length=0,total=0,unknown=0,validation="";
+  for (const [a,b,holdout] of [[0,split,false],[split,file.size,true]]) {
+    for (let left=a;left<b;) {
+      const right=b-left<=blockBytes+Math.max(4*options.context+8,blockBytes/4)?b:
+        Math.min(b,await boundary(left+blockBytes));
+      const bytes=await file.slice(left,right).arrayBuffer();
+      if (self.crypto?.subtle) digests.push(Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).join("."));
+      const part=decode(bytes);
+      if (part.includes("\0")) throw Error("Stream a plain UTF-8 file.");
+      if (holdout && !validation) validation=part;
+      let count=0;
+      for (const ch of part) {
+        count++;total++;
+        if (!holdout) {
+          if (!source) symbols.add(ch);
+          else if (!symbols.has(ch)) unknown++;
+          if (symbols.size>VOCAB_LIMIT) throw Error("Stream has more than 8,192 training symbols.");
+        }
+      }
+      if (!holdout) {ranges.push([left,right]);length+=count;}
+      left=right;
+      if (ranges.length%8===1 || left===b) postMessage({type:"scan",fraction:left/file.size});
+    }
+  }
+  if (total<512 || length<=options.context || symbols.size<2 || length===unknown)
+    throw Error("The stream needs more training text or a matching vocabulary.");
+  const vocab=[...symbols],valid=encode(validation,vocab);
+  if (valid.length<=options.context) throw Error("Validation prefix is too short. Increase the validation share.");
+  let current=-1;
+  const data={vocab,merges:[],valid,length,unknown,blocks:ranges.length,
+    digest:digests.length?await fingerprint("stream/"+split+"/"+digests.join("/")):null,
+    async select(step,end) {
+      const index=Math.min(ranges.length-1,Math.floor((step-1)*ranges.length/end));
+      if (index===current) return;
+      const [a,b]=ranges[index];
+      data.train=encode(decode(await file.slice(a,b).arrayBuffer()),vocab);
+      if (data.train.length<=options.context) throw Error("Chunk too short for the chosen context.");
+      current=index;
+    }};
+  return data;
+}
+
+async function train({text,file,settings,mode,kind,source,recovery,save,benchmark=false}) {
   const options=checkedValues(TRAIN_KEYS,{...defaultsFor(TRAIN_KEYS),...(recovery?.options || settings)});
   const {batchSize,validationPercent,seed}=options;
-  const digest=benchmark ? null : await fingerprint(text);
+  const initial=recovery?.latest || source;
+  if (file && !initial && mode==="bpe") throw Error("Choose Characters to stream a file.");
+  if (file && initial?.config) {
+    checkedValues(ARCH_KEYS,initial.config);
+    if (!Array.isArray(initial.vocab)) throw Error("Invalid stream checkpoint.");
+  }
+  const stream=file ? await prepareStream(file,{...options,context:initial?.config.context||options.context},initial) : null;
+  const digest=benchmark ? null : stream ? stream.digest : await fingerprint(text);
   if (recovery && (!digest || recovery.digest!==digest)) throw Error("Resume needs the original training text.");
   if (save && !digest) postMessage({type:"warning",message:"Recovery requires HTTPS or localhost."});
   if (recovery && (!recovery.latest || !Number.isInteger(recovery.random) ||
       !Number.isFinite(recovery.best) || !Number.isInteger(recovery.bestStep) ||
       !Array.isArray(recovery.history) || recovery.history.at(-1)?.step!==recovery.step ||
       !recovery.weights)) throw Error("Incomplete recovery checkpoint.");
-  const initial=recovery?.latest || source;
   const prior=initial ? restore(initial) : null;
   const config=prior?.config || checkedValues([...ARCH_KEYS,...DESIGN_KEYS],options);
   if (!prior && kind==="mean") Object.assign(config,{kind,heads:1});
   const {context,width,layers}=config;
   Object.assign(config,checkedValues(DESIGN_KEYS,{...defaultsFor(DESIGN_KEYS),...config}));
   Object.assign(options,config);
-  const data=prepare(text,validationPercent,context,mode,prior,options.merges);
+  const data=stream || prepare(text,validationPercent,context,mode,prior,options.merges);
+  const totalTokens=stream?.length ?? data.train.length;
   checkBudget(config,data.vocab.length,batchSize);
   const rng=randomSource(recovery?.random ?? seed);
   const model=prior || new Transformer(data.vocab,null,rng,config);
@@ -138,7 +203,7 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
   const bundle={format:STUDIO_FORMAT,config,vocab:data.vocab,merges:data.merges};
   const work=batchSize*context*options.accumulation;
   const start=recovery?.step || 0;
-  const steps=!recovery && options.epochs ? Math.min(2000,Math.max(10,Math.ceil(options.epochs*data.train.length/work))) : options.steps;
+  const steps=!recovery && options.epochs ? Math.min(2000,Math.max(10,Math.ceil(options.epochs*totalTokens/work))) : options.steps;
   const end=benchmark ? 5 : start===steps ? Math.min(2000,start+steps) : steps;
   options.steps=end;
   try {
@@ -147,9 +212,10 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
     const [baseline,baselineAccuracy]=await validate();
     let best=recovery?.best ?? Infinity, bestStep=recovery?.bestStep || 0, weights=recovery?.weights;
     const history=recovery?.history?.slice() || [{step:0,valid:baseline,accuracy:baselineAccuracy}];
-    const unknown=data.train.reduce((n,id)=>n+(id===0),0);
+    const unknown=stream?.unknown ?? data.train.reduce((n,id)=>n+(id===0),0);
     const started=performance.now();
     postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown,accuracy:baselineAccuracy,...resources(model)});
+    let pendingLoss=null,pendingSteps=0;
     let total=0,pausedMs=0,stale=recovery?.stale||0,reason="complete";
     const elapsedMs=()=>performance.now()-started-pausedMs;
     const delay=[40,4,0,options.idle][options.workload];
@@ -159,12 +225,27 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
         await waitForControl(delay);
         lastYield=performance.now();
       }
+      if (stream) await stream.select(step,end);
       const timeLimit=options.seconds && elapsedMs()>=options.seconds*1000;
       const automatic=save && (step%options.saveEvery===0 || step===10);
       const evaluate=step%options.evaluateEvery===0 || step===end || automatic ||
         controls.paused || controls.stop || controls.save || timeLimit;
       const learningRate=scheduledRate(options,step,benchmark?steps:end);
-      const [loss,gradientNorm,weightNorm]=await numbers(updateWeights(model,data,rng,options,optimizer,learningRate,evaluate));
+      let packet=updateWeights(model,data,rng,options,optimizer,learningRate,evaluate);
+      // Accumulate scalar losses on the GPU between evaluations to avoid per-step sync.
+      if (tf.getBackend()==="webgpu" && !evaluate && pendingSteps<7) {
+        const last=pendingLoss;
+        pendingLoss=last ? last.add(packet) : packet;
+        if (last) {last.dispose();packet.dispose();}
+        pendingSteps++;
+        continue;
+      }
+      if (pendingLoss) {
+        const original=packet;
+        packet=tf.tidy(()=>evaluate ? original.add(tf.concat([pendingLoss,tf.zeros([2])])) : original.add(pendingLoss));
+        original.dispose();pendingLoss.dispose();pendingLoss=null;pendingSteps=0;
+      }
+      const [loss,gradientNorm,weightNorm]=await numbers(packet);
       if (!Number.isFinite(loss)) throw Error("Training diverged. Try a lower learning rate.");
       total+=loss;
       if (evaluate) {
@@ -184,7 +265,7 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
         const rate=updates*1000/Math.max(1,elapsed);
         const row={step,train:trainLoss,valid,accuracy,bestStep,learningRate,gradientNorm,weightNorm,
           perplexity:Math.exp(valid),gap:valid-trainLoss,elapsed,updates,rate,msPerStep:elapsed/updates,
-          tokensPerSecond:rate*work,tokens:step*work,passes:step*work/data.train.length,...resources(model)};
+          tokensPerSecond:rate*work,tokens:step*work,passes:step*work/totalTokens,...resources(model)};
         history.push(row);
         postMessage({type:"progress",steps:end,...row});
         const checkpointNow=async()=>{
@@ -210,7 +291,7 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
       }
     }
     return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),datasetId:digest,target:steps,bestStep,validationLoss:best,unknown,
-      trainTokens:data.train.length,validationTokens:data.valid.length,history}};
+      streamBlocks:stream?.blocks||0,trainTokens:totalTokens,validationTokens:data.valid.length,history}};
   } finally {optimizer.dispose();model.dispose();}
 }
 

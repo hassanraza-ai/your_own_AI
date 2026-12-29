@@ -2,3 +2,12 @@
 
 nav,.genhead{display:flex;align-items:center;gap:18px}nav a,.help,.wiki a{color:var(--green);text-underline-offset:3px}nav a,.help{font-size:13px;font-weight:600}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px 16px}fieldset{padding:0;margin:0;min-width:0;border:0}.fields input,.fields select,#preset{box-sizing:border-box;width:100%;margin-top:5px}.fields input{background:#fcfdf9;color:inherit;border:1px solid #cbd1c6;border-radius:6px;padding:10px;font-family:inherit;font-size:14px}.hint{font-size:13px;line-height:1.5;color:var(--muted);margin:9px 0 15px}details{border-block:1px solid var(--line);padding:13px 0}summary{cursor:pointer;font-weight:600;font-size:14px}h3{font-size:15px;margin:19px 0 10px}.genhead{justify-content:space-between;margin:18px 0 10px}.genhead h3{margin:0}.actions{justify-content:flex-end}.wiki{max-width:1030px}.wiki-layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:40px;padding-bottom:56px}.wiki-layout nav{position:sticky;top:24px;height:fit-content;display:grid;gap:12px}.wiki article{background:white;border:1px solid var(--line);border-radius:14px;padding:4px 24px}.wiki section{border:0;border-radius:0;padding:22px 0;scroll-margin-top:18px}.wiki section+section{border-top:1px solid var(--line)}.wiki p,.wiki li{line-height:1.6}.wiki article p:last-child{margin-bottom:0}.wiki dl div{display:block}.wiki dt{font-weight:650;color:inherit}.wiki dd{margin:3px 0;font-family:inherit;font-size:14px;line-height:1.6}.wiki h2{font-size:24px}
 @media(max-width:760px){.column section:nth-child(2){order:0}.column section:nth-child(3){order:2}.wiki-layout{grid-template-columns:1fr;gap:20px}.wiki-layout nav{position:static;display:flex;flex-wrap:wrap}.top nav{gap:10px}}
+
+.fields small{display:block;color:var(--muted);font-size:12px;margin-top:6px;line-height:1.4}
+.controls,.flow{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.flow{font:13px monospace;margin:12px 0}.flow button{padding:8px;background:#edf3e8;border:1px solid var(--line);border-radius:6px}
+.flow [aria-pressed=true]{background:var(--green);color:white}
+.scroll{overflow:auto;max-height:380px}#heat{font:12px monospace}#heat th,#heat td{padding:6px;white-space:nowrap}
+#heat th{background:#f2f6ec;position:sticky;left:0}#heat tr:first-child th{top:0;z-index:1}
+#odds{font:14px/1.8 monospace}#odds meter{width:45%}
+#lens,#compare{margin-top:16px}section,aside,.column{min-width:0}

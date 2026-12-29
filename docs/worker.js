@@ -26,7 +26,7 @@ async function weightsOf(model) {
     .map(async ([name,t])=>[name,Array.from(await t.data())])));
 }
 
-async function captureAdam(optimizer) {
+async function captureSlots(optimizer) {
   const entries=await optimizer.getWeights();
   try {
     return await Promise.all(entries.map(async ({name,tensor})=>({
@@ -35,9 +35,9 @@ async function captureAdam(optimizer) {
   } finally { entries[0].tensor.dispose(); }
 }
 
-async function restoreAdam(optimizer,slots,model,step) {
+async function restoreSlots(optimizer,slots,model,step,kind) {
   const vars=Object.values(model.weights);
-  const shapes=[[],...vars.map(t=>t.shape),...vars.map(t=>t.shape)];
+  const shapes=kind===2 ? [[]] : [[],...vars.map(t=>t.shape),...vars.map(t=>t.shape)];
   if (!Array.isArray(slots) || slots.length!==shapes.length || slots[0]?.values?.[0]!==step ||
       !shapes.every((shape,i)=>typeof slots[i]?.name==="string" &&
       Array.isArray(slots[i].values) && slots[i].values.length===shape.reduce((x,y)=>x*y,1)
@@ -53,10 +53,57 @@ async function fingerprint(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).join(".");
 }
 
-async function train({text,settings,mode,kind,source,recovery,save}) {
+let controls={paused:false,stop:false,save:false};
+const waitForControl=ms=>typeof setTimeout==="undefined" ? Promise.resolve() : new Promise(resolve=>setTimeout(resolve,ms));
+
+function scheduledRate(o,step,end) {
+  if (step<=o.warmup) return o.learningRate*step/o.warmup;
+  const t=(step-o.warmup)/Math.max(1,end-o.warmup);
+  const factor=o.schedule===1?1-t:o.schedule===2?(1+Math.cos(Math.PI*t))/2:1;
+  return o.learningRate*(0.1+0.9*factor);
+}
+
+function updateWeights(model,data,rng,o,optimizer,rate,measure) {
+  if (o.optimizer===2) optimizer.setLearningRate(rate);
+  else optimizer.learningRate=rate;
+  const variables=Object.values(model.weights);
+  // Release each microbatch tape before constructing the next one.
+  return tf.tidy(()=>{
+    let sum=null,total=null;
+    for (let micro=0;micro<o.accumulation;micro++) {
+      const batch=Array.from({length:o.batchSize},()=>Math.floor(rng()*(data.train.length-o.context)));
+      const {value,grads}=tf.variableGrads(()=>model.loss(data.train,batch,false,{dropout:o.dropout,rng}),variables);
+      total=total ? total.add(value) : value;
+      if (!sum) sum=grads;
+      else for (const name in grads) {
+        const previous=sum[name];
+        sum[name]=previous.add(grads[name]);
+        previous.dispose(); grads[name].dispose();
+      }
+    }
+    for (const variable of variables) {
+      let g=sum[variable.name].div(o.accumulation);
+      if (o.decay && o.optimizer!==1) g=g.add(variable.mul(o.decay));
+      sum[variable.name]=g;
+    }
+    const norm=measure || o.clip ? vectorNorm(sum) : null;
+    if (o.clip) {
+      const scale=tf.minimum(1,tf.scalar(o.clip).div(norm.add(1e-12)));
+      for (const name in sum) sum[name]=sum[name].mul(scale);
+    }
+    if (o.optimizer===1 && o.decay) {
+      for (const v of variables) v.assign(v.mul(1-rate*o.decay));
+    }
+    optimizer.applyGradients(sum);
+    const loss=total.div(o.accumulation);
+    return measure ? tf.stack([loss,norm,vectorNorm(model.weights)]) : loss.reshape([1]);
+  });
+}
+
+async function train({text,settings,mode,kind,source,recovery,save,benchmark=false}) {
   const options=checkedValues(TRAIN_KEYS,{...defaultsFor(TRAIN_KEYS),...(recovery?.options || settings)});
-  const {steps,batchSize,learningRate,validationPercent,seed}=options;
-  const digest=save || recovery ? await fingerprint(text) : null;
+  const {batchSize,validationPercent,seed}=options;
+  const digest=benchmark ? null : await fingerprint(text);
   if (recovery && (!digest || recovery.digest!==digest)) throw Error("Resume needs the original training text.");
   if (save && !digest) postMessage({type:"warning",message:"Recovery requires HTTPS or localhost."});
   if (recovery && (!recovery.latest || !Number.isInteger(recovery.random) ||
@@ -76,31 +123,39 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
   const rng=randomSource(recovery?.random ?? seed);
   const model=prior || new Transformer(data.vocab,null,rng,config);
   model.merges=data.merges;
-  const optimizer=tf.train.adam(learningRate);
+  const optimizer=[tf.train.adam,tf.train.adam,tf.train.sgd,tf.train.rmsprop][options.optimizer](options.learningRate);
   const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
   const validate=()=>numbers(tf.tidy(()=>model.loss(data.valid,offsets,true)));
   const bundle={format:STUDIO_FORMAT,config,vocab:data.vocab,merges:data.merges};
+  const work=batchSize*context*options.accumulation;
   const start=recovery?.step || 0;
-  const end=start===steps ? Math.min(2000,start+steps) : steps;
+  const steps=!recovery && options.epochs ? Math.min(2000,Math.max(10,Math.ceil(options.epochs*data.train.length/work))) : options.steps;
+  const end=benchmark ? 5 : start===steps ? Math.min(2000,start+steps) : steps;
   options.steps=end;
-  if (end>2000 || !Number.isInteger(start) || start<0 || start>=end) throw Error("Run limit reached. Fine-tune to start another run.");
   try {
-    if (recovery) await restoreAdam(optimizer,recovery.slots,model,start);
+    if (!Number.isInteger(start) || start<0 || start>=end) throw Error("Run limit reached. Fine-tune to start another run.");
+    if (recovery) await restoreSlots(optimizer,recovery.slots,model,start,options.optimizer);
     const [baseline,baselineAccuracy]=await validate();
     let best=recovery?.best ?? Infinity, bestStep=recovery?.bestStep || 0, weights=recovery?.weights;
     const history=recovery?.history?.slice() || [{step:0,valid:baseline,accuracy:baselineAccuracy}];
     const unknown=data.train.reduce((n,id)=>n+(id===0),0);
     const started=performance.now();
     postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown,accuracy:baselineAccuracy,...resources(model)});
-    let total=0;
+    let total=0,pausedMs=0,stale=recovery?.stale||0,reason="complete";
+    const elapsedMs=()=>performance.now()-started-pausedMs;
+    const delay=[40,4,0,options.idle][options.workload];
+    let lastYield=performance.now();
     for (let step=start+1;step<=end;step++) {
-      const batch=Array.from({length:batchSize},()=>Math.floor(rng()*(data.train.length-context)));
-      const evaluate=step%10===0 || step===end;
-      const [loss,gradientNorm,weightNorm]=await numbers(tf.tidy(()=>{
-        const {value,grads}=tf.variableGrads(()=>model.loss(data.train,batch,false,{dropout:options.dropout,rng}),Object.values(model.weights));
-        optimizer.applyGradients(grads);
-        return evaluate ? tf.stack([value,vectorNorm(grads),vectorNorm(model.weights)]) : value.reshape([1]);
-      }));
+      if (delay || performance.now()-lastYield>40) {
+        await waitForControl(delay);
+        lastYield=performance.now();
+      }
+      const timeLimit=options.seconds && elapsedMs()>=options.seconds*1000;
+      const automatic=save && (step%options.saveEvery===0 || step===10);
+      const evaluate=step%options.evaluateEvery===0 || step===end || automatic ||
+        controls.paused || controls.stop || controls.save || timeLimit;
+      const learningRate=scheduledRate(options,step,benchmark?steps:end);
+      const [loss,gradientNorm,weightNorm]=await numbers(updateWeights(model,data,rng,options,optimizer,learningRate,evaluate));
       if (!Number.isFinite(loss)) throw Error("Training diverged. Try a lower learning rate.");
       total+=loss;
       if (evaluate) {
@@ -108,23 +163,44 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
         const [valid,accuracy]=await validate();
         if (!Number.isFinite(valid)) throw Error("Non-finite validation loss.");
 
-        const checkpoint=save && digest && (step%50===0 || step===end || step===10);
+        stale=valid<best ? 0 : stale+1;
+        if (controls.stop) reason="stopped";
+        else if (timeLimit) reason="time limit";
+        else if (options.patience && stale>=options.patience) reason="early stop";
+        const done=step===end || reason!=="complete";
+        const checkpoint=digest && (controls.save || (save && (automatic || done || controls.paused)));
         const current=valid<best || checkpoint ? await weightsOf(model) : null;
         if (valid<best) {best=valid;bestStep=step;weights=current;}
-        const elapsed=performance.now()-started, updates=step-start;
+        const elapsed=elapsedMs(), updates=step-start;
         const rate=updates*1000/Math.max(1,elapsed);
-        const work=batchSize*context;
         const row={step,train:trainLoss,valid,accuracy,bestStep,learningRate,gradientNorm,weightNorm,
           perplexity:Math.exp(valid),gap:valid-trainLoss,elapsed,updates,rate,msPerStep:elapsed/updates,
           tokensPerSecond:rate*work,tokens:step*work,passes:step*work/data.train.length,...resources(model)};
         history.push(row);
         postMessage({type:"progress",steps:end,...row});
-        if (checkpoint) postMessage({type:"checkpoint",state:{step,options,digest,random:rng.state(),
-          latest:{...bundle,weights:current},slots:await captureAdam(optimizer),best,bestStep,weights,history}});
+        const checkpointNow=async()=>{
+          controls.save=false;
+          if (!digest) return postMessage({type:"warning",message:"Recovery requires HTTPS or localhost."});
+          postMessage({type:"checkpoint",state:{step,options,digest,random:rng.state(),stale,
+            latest:{...bundle,weights:current || await weightsOf(model)},slots:await captureSlots(optimizer),best,bestStep,weights,history}});
+        };
+        if (checkpoint || controls.save) await checkpointNow();
         total=0;
+        if (done) break;
+        if (controls.paused) {
+          const pauseAt=performance.now();
+          postMessage({type:"paused",step});
+          while (controls.paused && !controls.stop) {
+            if (controls.save) await checkpointNow();
+            await waitForControl(50);
+          }
+          pausedMs+=performance.now()-pauseAt;
+          if (controls.stop) {reason="stopped"; if (save) await checkpointNow();break;}
+          postMessage({type:"continued"});
+        }
       }
     }
-    return {...bundle,weights,training:{...options,bestStep,validationLoss:best,unknown,
+    return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),bestStep,validationLoss:best,unknown,
       trainTokens:data.train.length,validationTokens:data.valid.length,history}};
   } finally {optimizer.dispose();model.dispose();}
 }
@@ -143,10 +219,19 @@ async function run(data) {
 }
 
 self.onmessage=async ({data})=>{
+  if (data.type==="control") {
+    if (data.action==="pause") controls.paused=true;
+    if (data.action==="continue") controls.paused=false;
+    if (data.action==="save") controls.save=true;
+    if (data.action==="stop") controls.stop=true;
+    return;
+  }
   try {
     await tf.setBackend("cpu");
     if (data.type==="train" || data.type==="load") {
+      controls={paused:false,stop:false,save:false};
       const bundle=data.type==="train" ? await run(data) : restoreBundle(data.json);
+      if (data.benchmark) return postMessage({type:"benchmark",rate:bundle.training.history.at(-1).rate,backend:tf.getBackend(),device:bundle.training.backend});
       const restored=restore(bundle);
       active?.dispose(); active=restored;
       let comparison;

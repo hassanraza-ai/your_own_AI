@@ -11,3 +11,8 @@ nav,.genhead{display:flex;align-items:center;gap:18px}nav a,.help,.wiki a{color:
 #heat th{background:#f2f6ec;position:sticky;left:0}#heat tr:first-child th{top:0;z-index:1}
 #odds{font:14px/1.8 monospace}#odds meter{width:45%}
 #lens,#compare{margin-top:16px}section,aside,.column{min-width:0}
+
+#library input,#records{display:block;border:1px solid #cbd1c6;border-radius:8px;padding:10px;width:100%;font:inherit;margin:8px 0}
+#library .controls,details .controls{margin:12px 0}
+#libraryStatus,pre{overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:760px){#library{order:4}.workspace{grid-template-columns:minmax(0,1fr)}}

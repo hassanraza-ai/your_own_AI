@@ -6,10 +6,14 @@ Train a small language model on your own writing in a browser. Watch it learn, i
 
 ## First experiment
 
-1. Choose **Start tutorial** for a guided color prediction experiment, or load a gallery model to skip training.
+1. Choose **Use sample** → **Start training**. Wait for **Model ready**, then select **Generate** under **Try your model**. With the supplied settings the expected sentence is “The night train stops at the river.” The studio fills in “The night train ” and the model predicts the rest.
 2. For your own experiment, paste text or drop a UTF-8 file (512 characters minimum, 8 MiB maximum). Select a preset, architecture and tokenizer. Start with Quick experiment and character tokens.
 3. Train and compare the starting continuation with the best validation checkpoint. Try a prompt, inspect a layer or use the conversation playground. Small models often repeat or invent text.
 4. Download a model JSON or save a named copy in the library. Save datasets separately. Models can memorize training data. Avoid sensitive material and keep backups.
+
+The demo repeats two lines 24 times. Training and validation both see the same pattern, so a successful run demonstrates memorization. **Samples and cleanup → Original river story · harder** preserves the earlier 882-character example. Its varied prose can produce broken words and loops. Try a longer corpus with repeated, consistent patterns for your own experiments. The model begins with random weights and has no pretrained language knowledge.
+
+The color tutorial and gallery remain available for a guided run or a ready-made model. To exercise the full CPU demo in the test suite, run `YOAI_SAMPLE=1 node --test tests/workspace.cjs` on a POSIX shell.
 
 ## Continue learning
 

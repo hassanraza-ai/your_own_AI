@@ -104,7 +104,7 @@ function notice(message) {
 }
 function controls() {
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
-  for (const id of ["loadItem","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
+  for (const id of ["loadItem","runTask","taskDataset","taskModel","taskPrompt","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
   el("head").disabled=busy || model?.config.kind==="mean";
   el("tune").disabled=el("saveModel").disabled=!model || busy;
   el("send").disabled=!modelWorker || busy;
@@ -222,6 +222,14 @@ function start(data) {
         el("generate").disabled=true;
         notice("Generation stopped. Download and import the model to restart it.");
       };
+      if (data.examplePrompt) {
+        el("prompt").value=data.examplePrompt;
+        for (const key of GENERATION_KEYS) el(key).value=FIELDS[key].default;
+        el("temperature").value=0;el("count").value=18;
+        el("stopStrings").value="\\n";
+        el("generate").click();
+        el("playground").scrollIntoView({block:"start"});
+      }
     }
     if (m.type==="inspection") {busy=false;controls();showInspection(m);}
     if (m.type==="token" && !chatPrefix) {

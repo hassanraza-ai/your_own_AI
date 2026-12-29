@@ -114,3 +114,11 @@ test("sampling penalties, nucleus filtering, stop sequences and repeatable gener
   assert.equal(generate({stops:[result.slice(3,6)]}),"abc");
   m.dispose();
 });
+
+test("epoch targets are bounded, patience return usable models",async()=>{
+  const byEpoch=await api.train({text,settings:{...settings,epochs:0.01}});
+  assert.equal(byEpoch.training.steps,10);
+  const limited=await api.train({text,settings:{...settings,steps:20,patience:1,evaluateEvery:1,optimizer:2,learningRate:0.0001,clip:1e-10}});
+  assert.equal(limited.training.reason,"early stop");
+  const m=api.restore(limited);m.dispose();
+});

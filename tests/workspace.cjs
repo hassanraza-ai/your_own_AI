@@ -5,26 +5,27 @@ const vm=require("node:vm");
 const fs=require("node:fs");
 const read=name=>fs.readFileSync(require.resolve("../docs/"+name),"utf8");
 
-function mount() {
+function mount(full=false) {
   const nodes=new Map(),records=new Map(),workers=[];
   class Control {
     constructor(text="",value="") {
       this.children=[]; this.value=value; this.textContent=text;
-      this.validity={valid:true};
+      this.validity={valid:true}; this.dataset={};this.style={setProperty(){}};
     }
     set id(id){nodes.set(id,this);}
-    add(child){this.children.push(child);}
+    add(child){if (!this.children.length) this.value=child.value;this.children.push(child);}
     append(...children){this.children.push(...children);}
-    replaceChildren(...children){this.children=children;}
+    replaceChildren(...children){this.children=children;this.value=children[0]?.value??"";}
+    scrollIntoView(){}
     setAttribute(){}
     addEventListener(){}
     focus(){}
     click(){return this.onclick();}
-    getContext(){return {canvas:this,clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};}
+    getContext(){return {canvas:this,fillRect(){},fillText(){},setLineDash(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};}
   }
   for (const [,id] of read("index.html").matchAll(/ id="([^"]+)"/g)) new Control().id=id;
   const el=id=>nodes.get(id);
-  const document={getElementById:el,createElement:()=>new Control()};
+  const document={body:el("overview"),addEventListener(){},getElementById:el,createElement:()=>new Control()};
   class Worker {
     constructor(){workers.push(this);}
     postMessage(msg){this.data=msg;}
@@ -36,9 +37,15 @@ function mount() {
     if (method==="put") return records.set(key,structuredClone(value));
     return records[method](key);
   };
-  const code=["settings","app","gallery","workspace"].map(name=>read(name+".js")).join("\n");
+  const parts=["settings","app","gallery","workspace"];
+  if (full) {
+    parts.push("monitor","studio");
+    el("zoom").value="1";el("backend").value="cpu";el("tokenizer").value="char";el("kind").value="attention";
+  }
+  const code=parts.map(name=>read(name+".js")).join("\n");
   vm.runInNewContext(code,{Worker,document,localRecord,navigator:{},Option:Control,
-    TextEncoder,confirm:()=>true,setTimeout(){},clearTimeout(){}});
+    location:{hostname:"localhost"},performance,matchMedia:()=>({matches:false}),setInterval(){},
+    getComputedStyle:()=>({getPropertyValue:()=>"#333"}),TextEncoder,confirm:()=>true,setTimeout(){},clearTimeout(){}});
   return {el,records,workers};
 }
 
@@ -94,4 +101,33 @@ test("offline cache serves studio files only",async()=>{
     handlers.fetch({request:{method:"GET",url:new URL(path,scope).href},respondWith:p=>{result=p;}});
     assert.equal(await result,["index.html","worker.js","vendor/tf.min.js"].includes(path)?"cached":undefined);
   }
+});
+
+test("dashboard manages advanced mode, presets and archived runs without browser metrics",async()=>{
+  const {el,records,workers}=mount(true);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  await settle();
+  el("advancedMode").click();
+  assert.equal(el("overview").dataset.mode,"advanced");
+  el("presetName").value="Test";
+  await el("savePreset").click();
+  assert(records.has("Preset/Test"));
+  el("steps").value=123;await el("applyPreset").click();
+  assert.equal(Number(el("steps").value),300);
+  el("archive").checked=true;
+  el("example").click();el("train").click();
+  const w=workers.at(-1);
+  const row={step:300,train:1.1,valid:1.3,tokens:28800};
+  const bundle={config:{context:24,width:32,layers:2,heads:2},vocab:["a","b"],merges:[],
+    training:{...w.data.settings,history:[row],validationLoss:1.3,bestStep:300,backend:"cpu",reason:"complete"}};
+  w.reply({type:"progress",...row,steps:300});
+  w.reply({type:"model",bundle,comparison:{before:"a",after:"b"}});
+  await settle();
+  assert([...records.keys()].some(k=>k.startsWith("Run/")));
+  assert.match(el("runSummary").textContent,/best step 300/);
+  assert.match(el("cursor").textContent,/1.3/);
+  el("duplicate").click();
+  assert.equal(el("backend").value,"cpu");
+  el("resetLayout").click();
+  assert.equal(el("overview").dataset.mode,"simple");
 });

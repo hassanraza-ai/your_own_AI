@@ -1,0 +1,17 @@
+{
+  "name": "Your Own AI · Training studio",
+  "short_name": "Your Own AI",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#214733",
+  "background_color": "#f6f7f2",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

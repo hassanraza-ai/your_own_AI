@@ -54,7 +54,7 @@ async function fingerprint(text) {
 }
 
 async function train({text,settings,mode,kind,source,recovery,save}) {
-  const options=checkedValues(TRAIN_KEYS,recovery?.options || settings);
+  const options=checkedValues(TRAIN_KEYS,{...defaultsFor(TRAIN_KEYS),...(recovery?.options || settings)});
   const {steps,batchSize,learningRate,validationPercent,seed}=options;
   const digest=save || recovery ? await fingerprint(text) : null;
   if (recovery && (!digest || recovery.digest!==digest)) throw Error("Resume needs the original training text.");
@@ -65,12 +65,13 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
       !recovery.weights)) throw Error("Incomplete recovery checkpoint.");
   const initial=recovery?.latest || source;
   const prior=initial ? restore(initial) : null;
-  const config=prior?.config || {...checkedValues(ARCH_KEYS,options),expansion:CONFIG.expansion};
+  const config=prior?.config || checkedValues([...ARCH_KEYS,...DESIGN_KEYS],options);
   if (!prior && kind==="mean") Object.assign(config,{kind,heads:1});
   const {context,width,layers}=config;
   Object.assign(options,config);
-  const data=prepare(text,validationPercent,context,mode,prior);
-  if (batchSize*context*(data.vocab.length+layers*(width*8+context*config.heads))>4000000)
+  Object.assign(config,checkedValues(DESIGN_KEYS,{...defaultsFor(DESIGN_KEYS),...config}));
+  const data=prepare(text,validationPercent,context,mode,prior,options.merges);
+  if (batchSize*context*(data.vocab.length+layers*(width*(6+config.expansion)+context*config.heads))>4000000)
     throw Error("Reduce batch size or context to fit the training memory budget.");
   const rng=randomSource(recovery?.random ?? seed);
   const model=prior || new Transformer(data.vocab,null,rng,config);
@@ -78,7 +79,7 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
   const optimizer=tf.train.adam(learningRate);
   const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
   const validate=()=>numbers(tf.tidy(()=>model.loss(data.valid,offsets,true)));
-  const bundle={format:data.merges.length || config.kind?SUBWORD_FORMAT:FORMAT,config,vocab:data.vocab,merges:data.merges};
+  const bundle={format:STUDIO_FORMAT,config,vocab:data.vocab,merges:data.merges};
   const start=recovery?.step || 0;
   const end=start===steps ? Math.min(2000,start+steps) : steps;
   options.steps=end;
@@ -96,7 +97,7 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
       const batch=Array.from({length:batchSize},()=>Math.floor(rng()*(data.train.length-context)));
       const evaluate=step%10===0 || step===end;
       const [loss,gradientNorm,weightNorm]=await numbers(tf.tidy(()=>{
-        const {value,grads}=tf.variableGrads(()=>model.loss(data.train,batch),Object.values(model.weights));
+        const {value,grads}=tf.variableGrads(()=>model.loss(data.train,batch,false,{dropout:options.dropout,rng}),Object.values(model.weights));
         optimizer.applyGradients(grads);
         return evaluate ? tf.stack([value,vectorNorm(grads),vectorNorm(model.weights)]) : value.reshape([1]);
       }));

@@ -212,3 +212,28 @@ test("Lite and local task controls work without starting a worker",()=>{
   el("clearClass").click();assert.equal(el("classify").disabled,true);
   assert.equal(workers.length,0);
 });
+
+test("Query 10M only downloads when requested, supports cancellation and reuses its worker",()=>{
+  const {el,workers}=mount(true);
+  assert.equal(workers.length,0);
+  el("queryInput").value="List name from games with price below 40";
+  el("queryRun").click();
+  assert.equal(workers[0].data.asset,"query10m");
+  assert.equal(workers[0].data.examplePrompt,"list name from games with price below 40:");
+  el("queryCancel").click();
+  assert(workers[0].stopped);
+  el("queryRun").click();
+  const w=workers[1];
+  w.reply({type:"queryProgress",loaded:7,total:14});
+  assert.match(el("queryState").textContent,/7 \/ 14/);
+  w.reply({type:"model",bundle:{config:{context:32,width:320,layers:8,heads:4},vocab:["a","b"],merges:[]}});
+  assert.equal(w.data.type,"generate");
+  assert.equal(w.data.settings.temperature,0);
+  w.reply({type:"generated",text:w.data.prompt+" SELECT name FROM games WHERE price < 40;"});
+  assert.equal(el("queryOutput").textContent,"SELECT name FROM games WHERE price < 40;");
+  assert.equal(el("queryOutput").hidden,false);
+  el("queryInput").value="show count from films with score equal to 60:";
+  el("queryRun").click();
+  assert.equal(workers.length,2);
+  assert.equal(w.data.prompt,el("queryInput").value);
+});

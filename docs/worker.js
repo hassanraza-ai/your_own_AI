@@ -37,7 +37,7 @@ async function captureSlots(optimizer) {
 }
 
 async function restoreSlots(optimizer,slots,model,step,kind) {
-  const vars=Object.values(model.weights);
+  const vars=model.trainable;
   const shapes=kind===2 ? [[]] : [[],...vars.map(t=>t.shape),...vars.map(t=>t.shape)];
   if (!Array.isArray(slots) || slots.length!==shapes.length || slots[0]?.values?.[0]!==step ||
       !shapes.every((shape,i)=>typeof slots[i]?.name==="string" &&
@@ -67,7 +67,7 @@ function scheduledRate(o,step,end) {
 function updateWeights(model,data,rng,o,optimizer,rate,measure) {
   if (o.optimizer===2) optimizer.setLearningRate(rate);
   else optimizer.learningRate=rate;
-  const variables=Object.values(model.weights);
+  const variables=model.trainable;
   // Release each microbatch tape before constructing the next one.
   return tf.tidy(()=>{
     let sum=null,total=null;
@@ -159,7 +159,7 @@ async function prepareStream(file,options,source,blockBytes=262144) {
   return data;
 }
 
-async function train({text,file,settings,mode,kind,source,recovery,save,benchmark=false}) {
+async function train({text,file,settings,mode,kind,source,recovery,save,benchmark=false,tuning="full"}) {
   const options=checkedValues(TRAIN_KEYS,{...defaultsFor(TRAIN_KEYS),...(recovery?.options || settings)});
   const {batchSize,validationPercent,seed}=options;
   const initial=recovery?.latest || source;
@@ -176,6 +176,8 @@ async function train({text,file,settings,mode,kind,source,recovery,save,benchmar
       !Number.isFinite(recovery.best) || !Number.isInteger(recovery.bestStep) ||
       !Array.isArray(recovery.history) || recovery.history.at(-1)?.step!==recovery.step ||
       !recovery.weights)) throw Error("Incomplete recovery checkpoint.");
+  const strategy=recovery ? recovery.strategy ?? "full" : source ? tuning : "full";
+  if (!["full","last","head"].includes(strategy)) throw Error("Unknown tuning strategy.");
   const prior=initial ? restore(initial) : null;
   const config=prior?.config || checkedValues([...ARCH_KEYS,...DESIGN_KEYS],options);
   if (!prior && kind==="mean") Object.assign(config,{kind,heads:1});
@@ -188,6 +190,11 @@ async function train({text,file,settings,mode,kind,source,recovery,save,benchmar
   const rng=randomSource(recovery?.random ?? seed);
   const model=prior || new Transformer(data.vocab,null,rng,config);
   model.merges=data.merges;
+  const lastBlock=String(layers-1);
+  model.trainable=Object.entries(model.weights).filter(([name])=>
+    strategy==="full" || ["gain","bias","readout"].includes(name) ||
+    (strategy==="last" && name.match(/^\d+/)?.[0]===lastBlock)).map(([,v])=>v);
+  const trainable=model.trainable.reduce((n,t)=>n+t.size,0);
   const optimizer=[tf.train.adam,tf.train.adam,tf.train.sgd,tf.train.rmsprop][options.optimizer](options.learningRate);
   const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
   const validate=async()=>{
@@ -214,7 +221,7 @@ async function train({text,file,settings,mode,kind,source,recovery,save,benchmar
     const history=recovery?.history?.slice() || [{step:0,valid:baseline,accuracy:baselineAccuracy}];
     const unknown=stream?.unknown ?? data.train.reduce((n,id)=>n+(id===0),0);
     const started=performance.now();
-    postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown,accuracy:baselineAccuracy,...resources(model)});
+    postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown,trainable,totalTokens,strategy,accuracy:baselineAccuracy,...resources(model)});
     let pendingLoss=null,pendingSteps=0;
     let total=0,pausedMs=0,stale=recovery?.stale||0,reason="complete";
     const elapsedMs=()=>performance.now()-started-pausedMs;
@@ -271,7 +278,7 @@ async function train({text,file,settings,mode,kind,source,recovery,save,benchmar
         const checkpointNow=async()=>{
           controls.save=false;
           if (!digest) return postMessage({type:"warning",message:"Recovery requires HTTPS or localhost."});
-          postMessage({type:"checkpoint",state:{step,options,digest,random:rng.state(),stale,
+          postMessage({type:"checkpoint",state:{step,options,strategy,digest,random:rng.state(),stale,
             latest:{...bundle,weights:current || await weightsOf(model)},slots:await captureSlots(optimizer),best,bestStep,weights,history}});
         };
         if (checkpoint || controls.save) await checkpointNow();
@@ -290,7 +297,7 @@ async function train({text,file,settings,mode,kind,source,recovery,save,benchmar
         }
       }
     }
-    return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),datasetId:digest,target:steps,bestStep,validationLoss:best,unknown,
+    return {...bundle,weights,training:{...options,reason,strategy,trainable,backend:tf.getBackend(),datasetId:digest,target:steps,bestStep,validationLoss:best,unknown,
       streamBlocks:stream?.blocks||0,trainTokens:totalTokens,validationTokens:data.valid.length,history}};
   } finally {optimizer.dispose();model.dispose();}
 }

@@ -26,6 +26,12 @@ The color tutorial and gallery remain available for a guided run or a ready-made
 
 Open [Library → Trained examples](https://hassanraza-ai.github.io/your_own_AI/#library) and choose **Load & run**. The studio includes three small task-specific models. Try `82=` for even or odd, `cat=` for Spanish flashcards and `Japan=` for capitals. These examples are available independently of browser storage. Select **Load training text** to see their data. See [checks and training recipes](GALLERY.md#task-models-in-the-library).
 
+### Query 10M
+
+In the [Library](https://hassanraza-ai.github.io/your_own_AI/#query10m), select **Load & run Query 10M**. Try `list name from games with price below 40:` and then change 40 to 45. Check the operator and number in both results. This 10,000,000-parameter model translates a small English grammar into SQL for nine example tables. All requests stay on your device. SQL is displayed as text.
+
+The optional checkpoint loads only on request from the hosted studio or a local server. It transfers about 13.4 MB before compression and expands into about 40 MB of float32 weights, plus additional browser memory. Use **Download model** for a native Studio JSON that can be imported offline. See [training and held-out tests](GALLERY.md#query-10m).
+
 ## Continue learning
 
 - **Resume latest** restores optimizer, weights and random state using the same text. Recovery is enabled by default on secure origins and uses one replaceable slot. Clear it on shared devices.
@@ -34,7 +40,7 @@ Open [Library → Trained examples](https://hassanraza-ai.github.io/your_own_AI/
 
 ## Experimental capacity
 
-**Scale** targets roughly 1.2 million parameters with a small alphabet. **Long window** starts at 512 tokens. Customize up to 2,048 tokens, 256 width, 12 blocks and 8,192 learned tokens. The worker rejects combinations above 10 million parameters or a 256 MiB estimated training working set. Actual memory peaks can be higher. Benchmark first. Avoid large archives on devices with little free storage.
+**Scale** targets roughly 1.2 million parameters with a small alphabet. **Long window** starts at 512 tokens. Customize up to 2,048 tokens, 320 width, 12 blocks and 8,192 learned tokens. The worker rejects combinations above 10 million parameters or a 256 MiB estimated training working set. Actual memory peaks can be higher. Benchmark first. Avoid large archives on devices with little free storage.
 
 The CPU checks include a 1,185,792-parameter training and reload test. The larger limit controls allocations and says little about text quality. Expect useful results on repeated patterns and narrow tasks. Fluent prose and factual answers require much more than increasing the parameter count.
 

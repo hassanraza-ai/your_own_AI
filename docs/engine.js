@@ -116,7 +116,7 @@ class Transformer {
     } catch (error) { this.dispose(); throw error; }
   }
 
-  forward(tokens) {
+  forward(tokens,view=null) {
     const w = this.weights;
     const [b,t] = tokens.shape;
     const {width:d,heads:h,layers} = this.config;
@@ -132,12 +132,28 @@ class Transformer {
       const [q,k,v] = tf.split(project(a,w[i+"qkv"]),3,-1).map(
         z => z.reshape([b,t,h,d/h]).transpose([0,2,1,3]));
       const attn = tf.softmax(tf.matMul(q,k,false,true).mul(1/Math.sqrt(d/h)).add(mask));
+      if (view && view.layer===i) {
+        const n=Math.min(t,16);
+        view.matrix=attn.slice([0,view.head,t-n,t-n],[1,1,n,n]).reshape([n,n]).arraySync();
+      }
       const joined = tf.matMul(attn,v).transpose([0,2,1,3]).reshape([b,t,d]);
       x = x.add(project(joined,w[i+"out"]));
       const f = norm(x,w[i+"fGain"],w[i+"fBias"]);
       x = x.add(project(project(f,w[i+"up"]).relu(),w[i+"down"]));
     }
     return project(norm(x,w.gain,w.bias),w.readout);
+  }
+
+  inspect(prompt,layer=0,head=0) {
+    const ids=Array.from(encode(prompt,this.vocab,this.merges).slice(-this.config.context));
+    if (!ids.length) throw Error("Enter a prompt to inspect.");
+    const view={layer,head,labels:ids.slice(-16).map(i=>this.vocab[i-1] ?? "⁇")};
+    tf.tidy(()=>{
+      const logits=this.forward(tf.tensor2d(ids,[1,ids.length],"int32"),view)
+        .slice([0,ids.length-1,1],[1,1,this.vocab.length]).flatten();
+      view.probabilities=Array.from(tf.softmax(logits).dataSync());
+    });
+    return view;
   }
 
   snapshot() {

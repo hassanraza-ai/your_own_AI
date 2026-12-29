@@ -26,7 +26,7 @@ test("control IDs, script order and offline shell agree",()=>{
 test("gallery, failed import, generation and the guided training protocol",async()=>{
   const messages=[],self={crypto:globalThis.crypto};
   const examples=vm.runInNewContext(["settings","engine","worker","gallery"].map(name=>read(name+".js")).join("\n")+
-    "\n;({exhibits,presetValues})",{tf,self,crypto:globalThis.crypto,performance,TextEncoder,Int32Array,Float32Array,
+    "\n;({exhibits,presetValues,dispose:()=>active.dispose()})",{tf,self,crypto:globalThis.crypto,performance,TextEncoder,Int32Array,Float32Array,
       importScripts(){},postMessage(m){messages.push(m);}});
   async function send(data,type) {
     await self.onmessage({data});
@@ -50,4 +50,24 @@ test("gallery, failed import, generation and the guided training protocol",async
   assert.equal(result.comparison.before.length,17);
   const view=await send({type:"inspect",prompt:"red ",layer:0,head:0},"inspection");
   assert.equal(view.top.length,6);
+  examples.dispose();
+});
+
+test("worker pauses, saves manually, continues, finishes and benchmarks independently",async()=>{
+  const self={crypto:globalThis.crypto},events=[];
+  function postMessage(m) {
+    events.push(m.type==="error"?m.message:m.type);
+    const action={paused:"save",checkpoint:"continue",continued:"stop"}[m.type];
+    if (action) self.onmessage({data:{type:"control",action}});
+    if (m.type==="progress" && m.step===0 && !events.includes("paused"))
+      self.onmessage({data:{type:"control",action:"pause"}});
+  }
+  const settings=vm.runInNewContext(["settings","engine","worker"].map(name=>read(name+".js")).join("\n")+
+    "\n;presetValues('quick')",{tf,self,crypto:globalThis.crypto,performance,TextEncoder,Int32Array,Float32Array,setTimeout,
+      importScripts(){},postMessage});
+  const data={type:"train",settings,text:"abc ".repeat(180)};
+  await self.onmessage({data});
+  assert.deepEqual(events,["progress","progress","paused","checkpoint","continued","progress","model"]);
+  await self.onmessage({data:{...data,benchmark:true}});
+  assert.equal(events.at(-1),"benchmark");
 });

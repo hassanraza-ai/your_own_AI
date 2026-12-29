@@ -4,8 +4,8 @@ const fs=require("node:fs");
 const vm=require("node:vm");
 const tf=require("../docs/vendor/tf.min.js");
 const code=["settings","engine","worker"].map(k=>fs.readFileSync(require.resolve("../docs/"+k+".js"),"utf8")).join("\n");
-const api=vm.runInNewContext(code+"\n;({train,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
-  {tf,atob,btoa,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{},importScripts(){},postMessage(){}});
+const api=vm.runInNewContext(code+"\n;({train,prepareStream,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
+  {tf,atob,btoa,crypto:globalThis.crypto,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{crypto:globalThis.crypto},importScripts(){},postMessage(){}});
 test("Lite and extended capacity stay within distinct budgets",()=>{
   const lite=api.presetValues("lite");
   assert.equal(lite.batchSize,1);
@@ -34,4 +34,24 @@ test("million parameter CPU update and portable checkpoint",{skip:process.env.YO
   assert(b.training.history.at(-1).parameters>1e6);
   const m=api.restore(JSON.parse(JSON.stringify(b)));
   assert.equal(m.generate("a",4,0).length,5);m.dispose();
+});
+
+test("bounded UTF-8 blocks preserve characters and keep validation out of the vocabulary",async()=>{
+  const options=api.presetValues("lite");
+  const input="a🙂b\r\n".repeat(240)+"Ω".repeat(80);
+  const file=new Blob([input]);
+  const stream=await api.prepareStream(file,options,null,101);
+  let result="";
+  for(let i=1;i<=stream.blocks;i++) {
+    await stream.select(i,stream.blocks);
+    result+=Array.from(stream.train,k=>stream.vocab[k-1]).join("");
+  }
+  assert(stream.blocks>2);
+  assert(input.replaceAll("\r\n","\n").startsWith(result));
+  assert(!stream.vocab.includes("Ω"));
+  assert.equal(stream.valid.at(-1),0);
+  await assert.rejects(api.prepareStream(new Blob(["a".repeat(1024),new Uint8Array([255])]),options,null));
+  const b=await api.train({file,settings:{...options,steps:10}});
+  assert.equal(b.training.streamBlocks,1);
+  assert.equal(b.training.history.at(-1).step,10);
 });

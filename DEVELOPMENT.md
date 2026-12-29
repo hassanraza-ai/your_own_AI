@@ -5,7 +5,7 @@ Serve with `python3 -m http.server 8000 --directory docs`. Run `node --test test
 ## Modules
 
 - settings.js defines bounds, numeric presets and validation. app.js owns UI state, progress and the active worker. workspace.js binds the library, chat, tutorial and gallery. Keep these classic scripts in the order used by index.html and the bundler.
-- storage.js wraps IndexedDB. Keys are “latest”, “Dataset · name” and “Model · name”. A single recovery slot contains the latest weights, optimizer iteration and slots, sampler state, split settings, history, best weights and SHA-256 of normalized input. Text is stored only with Save dataset. Browser storage is shared by origin, including other projects on the same Pages origin.
+- storage.js wraps IndexedDB. Keys are “latest”, “Dataset · name” and “Model · name”. A single recovery slot contains the latest weights, optimizer iteration and slots, sampler state, split settings, history, best weights and a fingerprint of normalized editor input or streamed byte blocks. Text is stored only with Save dataset. Browser storage is shared by origin, including other projects on the same Pages origin.
 - engine.js implements tokenization, decoder layers, generation and restore. Worker training uses random contiguous windows, configurable optimizers and fixed validation positions. The step-zero baseline is excluded from best trained weights. The UI keeps the old worker until a new model is ready.
 - The service worker caches an exact allowlist in its project scope. Change the version in sw.js with every shell update. Close old tabs to activate a new worker. Keep analytics, user records, and remote libraries outside this cache. File builds use an embedded worker and wiki. Browser storage for file URLs depends on browser policy.
 
@@ -30,19 +30,56 @@ For a responsive page use worker.js instead. Send {type:"load", json} with a JSO
 
 ## Formats and limits
 
-v1 holds character transformers. v2 adds ordered BPE merge ID pairs and optional config.kind "mean". Each base character has ID 1 onward. Every pair refers only to earlier IDs. ID zero is unknown and excluded from generation. Weights are flat finite arrays checked against the architecture. File import is limited to 32 MiB. Training metadata is informational. Keep optimizer state outside inference exports.
+v1 holds character transformers. v2 adds ordered BPE merge ID pairs and optional config.kind "mean". Each base character has ID 1 onward. Every pair refers only to earlier IDs. ID zero is unknown and excluded from generation. Weights are checked against the architecture. The v4 writer uses finite numeric arrays below one million parameters and base64 little-endian float32 objects (`f32`) per tensor above that threshold or at equality. File import is limited to 64 MiB. Training metadata is informational. Keep optimizer state outside inference exports.
 
-Inputs are UTF-8, at most 8 MiB, with at least 512 Unicode code points after newline normalization. Split before encoding. BPE learns up to 128 (32 by default) non-overlapping pair replacements using frequency counts over a prefix of 65,536 initial tokens. The vocabulary ceiling is 2,048 including merges. Each split must have more tokens than context. The training memory guard estimates activation sizes and cannot guarantee device capacity.
+Editor inputs are UTF-8, at most 8 MiB, with at least 512 Unicode code points after newline normalization. Split before encoding. BPE learns up to 512 (32 by default) non-overlapping pair replacements using frequency counts over a prefix of 65,536 initial tokens. The vocabulary ceiling is 8,192 including merges. Each split must have more tokens than context. The training memory guard estimates activation sizes and cannot guarantee device capacity.
 
-For QA and deployment see [verification](studio-3/verification.md). Use Pages from main /docs. Test explicit GPU selection on a supported secure origin. Inference returns to CPU. A failed accelerator attempt restarts from the supplied starting state, so compare end-to-end time including that cost.
+For QA and deployment see [verification](studio-4/verification.md). Use Pages from main /docs. Test explicit GPU selection on a supported secure origin. Inference returns to CPU. A failed accelerator attempt restarts from the supplied starting state, so compare end-to-end time including that cost.
 
-## Studio 3.0 implementation notes
+## Studio 4.0
 
-The training worker loads settings and engine after the bundled runtime. In the main document, settings → storage → app → gallery → workspace → monitor → studio is the dependency order. monitor.js binds feature-detected measurements. studio.js manages browser preferences, the local coach, charts, reports and opt-in archives. Add new dependencies to index.html, sw.js, standalone.py, the desktop asset allowlist and the shell tests.
+### Capacity and runtime
+
+Use Lite for a small CPU baseline. A new run still starts with Balanced unless the user selects another template. Extra width, depth, vocabulary and context are independent controls. The worker checks both a 10,000,000 parameter ceiling and an estimated 256 MiB training allowance. These checks do not reserve RAM. See `modelCost` and `checkBudget` in settings.js. A batch of one with 4,145 symbols, width 256, depth 10, expansion four, eight positions, untied embeddings and learned attention uses 9,999,872 parameters. One additional symbol crosses the limit. Increasing context can hit the memory guard much sooner.
+
+A long-context or high-memory validation pass processes the eight windows individually. WebGPU combines pending loss tensors for at most eight updates per readback, flushing at evaluations. The CPU remains available offline. To avoid a second decoder allocation the automatic comparison is omitted for models with at least one million parameters or at least 512 context tokens.
+
+### Streaming
+
+Set `file` on the training request to a local UTF-8 Blob of at most 512 MiB. Character mode only. The worker splits near the requested byte percentage, moves boundaries past UTF-8 continuations and LF, normalizes newlines and scans the file for invalid text. It stores ranges near 256 KiB, combining short tails, plus the training alphabet and the first validation block. Recovery uses a fingerprint of the split and ordered block hashes. The file itself is never included in checkpoints. Reselect it on resume.
+
+Step i uses block floor((i − 1) × block count / target updates), with uniform window sampling inside the block. Steps can revisit blocks or skip some. Windows do not cross block boundaries. Corpus equivalents count processed targets, not coverage. Validation only samples the prefix of the held-out suffix. Shuffle or balance source material before training when file order is significant.
+
+### Transfer recipe
+
+The worker accepts a native Studio bundle as `source`. Full training updates all weights. The `head` strategy selects gain, bias and the independent readout if present. The `last` strategy adds the last decoder block. A tied readout remains frozen in both partial modes. Optimizer slots follow the selected variable order. Recovery restores this strategy.
+
+Reproduce the routing checkpoint with Quick experiment, character tokens, CPU, context 8, 650 steps, learning rate 0.01, Adam, cosine schedule, evaluation interval 50, Performance pacing, seed 42 and the following block repeated 36 times including the trailing newline.
+
+```text
+fee=A
+card=A
+login=B
+reset=B
+box=C
+ship=C
+```
+
+The bundled checkpoint uses best step 600, rounded to six decimal places. The exercise rotates the targets to C, A and B respectively, uses 80 updates at 0.02 with the same schedule and trains the head. See `tests/scale.cjs` for before/after predictions and frozen layer assertions.
+
+### Local task models
+
+tasks.js uses BM25-style passage ranking and a pairwise logistic sentence ranker fitted on nine built-in pairs when first queried. Drafts pass the question and best sentence to the model worker. Requests that exceed context or 10% unknown tokens return warnings. Search is lexical and the answer-type features use English cues. Neither quotes nor generated guesses establish truth.
+
+Classification uses multinomial naive Bayes with add-one smoothing and document frequency priors. Each label reserves its final ceil(n/5) rows for testing. Only training words enter the vocabulary. Ties or unknown-only inputs return no match. The `your-own-ai.naive-bayes.v1` JSON includes labels, training counts and term histograms. Import is bounded to 2 MiB and checked independently of decoder imports. Task documents and classifier state are tab-local.
+
+## Shared Studio implementation notes
+
+The training worker loads settings and engine after the bundled runtime. In the main document, settings → storage → app → gallery → workspace → monitor → studio → tasks is the dependency order. monitor.js binds feature-detected measurements. studio.js manages browser preferences, the local coach, charts, reports and opt-in archives. Add new dependencies to index.html, sw.js, standalone.py, the desktop asset allowlist and the shell tests.
 
 ### Versioned weights
 
-The new your-own-ai.transformer.v3 format persists expansion, activation, normalization, position, initialization and tied embeddings as validated numeric fields. Read their mappings in DESIGN in settings.js. The default attention model retains learned positions and independent readout. Tied models reuse the transposed token matrix. Sinusoidal models omit position weights. Dropout masks feed-forward activations during training only. v1 and v2 use their original defaults. The extension to generate takes an optional callback after topK and an optional trailing object with topP, repetition, frequency, presence, sampleSeed and stops. Score penalties use the recent context, followed by temperature, top-k and nucleus sampling. Generation reports original and filtered probabilities separately.
+The your-own-ai.transformer.v3 format persists expansion, activation, normalization, position, initialization and tied embeddings as validated numeric fields. Read their mappings in DESIGN in settings.js. The default attention model retains learned positions and independent readout. Tied models reuse the transposed token matrix. Sinusoidal models omit position weights. Dropout masks feed-forward activations during training only. v1 and v2 use their original defaults. The extension to generate takes an optional callback after topK and an optional trailing object with topP, repetition, frequency, presence, sampleSeed and stops. Score penalties use the recent context, followed by temperature, top-k and nucleus sampling. Generation reports original and filtered probabilities separately.
 
 ### Measurement definitions
 
@@ -60,9 +97,9 @@ A control message has type control and action pause, continue, stop or save. Com
 
 scripts/desktop.py serves allowlisted paths on 127.0.0.1. Each process generates a new session key included in the local HTML. The sample endpoint checks the Host header and session key and returns CPU percentage over 150 ms plus virtual memory total, available and percent from psutil. The page polls every two seconds while visible. No service worker or analytics is loaded by the launcher. Run python3 tests/desktop.py with psutil installed. Use a dedicated port, close the server after use and avoid forwarding the port.
 
-### Maximum supported configuration
+### Historical Studio 3.0 capacity fixture
 
-The current ceiling is **849,792 trainable parameters** for the attention decoder. Select context 128, width 96, four blocks, four heads, expansion 4, learned positions and independent output weights. Use a training vocabulary of 2,048 plus the reserved unknown ID. Fewer symbols mean fewer parameters. The number of heads changes attention memory without changing the parameter count at fixed width. The activation guard accepts batch 1 or 2 at these settings with four heads. Batch 4 exceeds the guard.
+The Studio 3.0 ceiling was **849,792 trainable parameters** for the attention decoder. Select context 128, width 96, four blocks, four heads, expansion 4, learned positions and independent output weights. Use a training vocabulary of 2,048 plus the reserved unknown ID. Fewer symbols mean fewer parameters. The number of heads changes attention memory without changing the parameter count at fixed width. The guard changed with Studio 4.0.
 
 | Component | Parameters |
 | --- | ---: |
@@ -72,6 +109,6 @@ The current ceiling is **849,792 trainable parameters** for the attention decode
 | Final normalization | 192 |
 | **Total** | **849,792** |
 
-Float32 weights occupy 3,399,168 bytes (3.24 MiB). A portable JSON file is larger. Optimizer state, activations, snapshots and browser overhead require additional memory. The input ceiling is 8 MiB of UTF-8 text per run. Training can process up to 2,000 optimizer steps per run, and fine-tuning starts a fresh optimizer. At the maximum sequence length the model sees only 128 tokens at once.
+Float32 weights occupy 3,399,168 bytes (3.24 MiB). A portable JSON file is larger. Optimizer state, activations, snapshots and browser overhead require additional memory. The editor accepts 8 MiB of UTF-8 text per run. Training can process up to 2,000 optimizer steps per run, and fine-tuning starts a fresh optimizer. This fixture uses a context of 128 tokens.
 
-To exercise the ceiling, run `YOAI_MAX=1 node --test tests/examples.cjs` on a POSIX shell. This uses an artificial alphabet of 2,048 symbols and a batch size of one. It checks capacity and numerical stability for ten steps. It provides no evidence of language quality.
+To exercise the older ceiling, run `YOAI_MAX=1 node --test tests/examples.cjs` on a POSIX shell. This uses an artificial alphabet of 2,048 symbols and a batch size of one. It checks capacity and numerical stability for ten steps. It provides no evidence of language quality.

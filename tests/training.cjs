@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const tf=require("../docs/vendor/tf.min.js");
 const sources=["settings","engine","worker"].map(name=>fs.readFileSync(require.resolve("../docs/"+name+".js"),"utf8"));
 const messages=[];
-const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode})",{
+const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode,modelCost})",{
   importScripts(){},self:{crypto:globalThis.crypto},crypto:globalThis.crypto,tf,TextEncoder,Int32Array,Float32Array,performance,
   postMessage(m){messages.push(structuredClone(m));}
 });
@@ -73,4 +73,17 @@ test("telemetry measures work and held-out predictions",async()=>{
   assert.equal(row.weightBytes,Object.values(model.weights).flat().length*4);
   assert(row.gradientNorm>0 && row.weightNorm>0 && row.accuracy>=0 && row.accuracy<=1);
   assert(row.tokensPerSecond>0 && row.tensors>0);
+});
+
+test("v3 architecture calculator agrees with actual weight shapes",async()=>{
+  for (const activation of [1,2]) {
+    const config={...settings,steps:10,expansion:3,activation,position:1,normalization:1,initialization:1,tied:1,dropout:0.1};
+    const b=await api.train({text,settings:config});
+    assert.equal(api.modelCost(config,b.vocab.length).parameters,Object.values(b.weights).flat().length);
+    const m=api.restore(JSON.parse(JSON.stringify(b)));
+    assert.equal(m.generate("a",3,0),m.generate("a",3,0));
+    m.dispose();
+    b.config.activation=99;
+    assert.throws(()=>api.restore(b),/Activation/);
+  }
 });

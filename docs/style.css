@@ -28,3 +28,52 @@ nav,.genhead{display:flex;align-items:center;gap:18px}nav a,.help,.wiki a{color:
 .readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:1px;border:1px solid var(--line);background:var(--line);border-radius:10px;overflow:hidden;margin-block:14px}
 .readings>div{font-size:12px;background:#fafcf8;color:var(--muted);padding:11px 12px;overflow-wrap:anywhere}
 .readings strong{display:block;font:600 15px/1.4 monospace;color:var(--green);margin-top:4px}
+
+/* Studio layout and color tokens */
+#overview{--paper:#fff;--surface:#f4f7f1;--ink:#192820;--accent:#285d42;--green:var(--accent);--monitor:42%;background:var(--surface);color:var(--ink)}
+#overview[data-theme=dark]{color-scheme:dark;--paper:#18241f;--surface:#101914;--ink:#edf4ec;--line:#35463d;--muted:#b0c3b6;--accent:#a6dc8d}
+#overview[data-accent=Ocean]{--accent:#166287}#overview[data-accent=Plum]{--accent:#80488d}
+#overview[data-theme=dark][data-accent=Ocean]{--accent:#83d6ff}#overview[data-theme=dark][data-accent=Plum]{--accent:#e2b7ff}
+#overview .shell{max-width:1510px}
+#overview :is(section,header,.secondary,select,textarea,input,#records,#recordName){background:var(--paper);color:var(--ink);border-color:var(--line)}
+#overview :is(.readings>div,.drop,pre,#heat th,.flow button){background:var(--surface);border-color:var(--line)}
+#overview .flow button{color:var(--ink)}
+#overview :is(.primary,.flow button[aria-pressed=true],.switcher [aria-pressed=true]){background:var(--accent);color:var(--paper)}
+#overview :is(.metrics strong,.eyebrow,.local,.uploadIcon){color:var(--accent)}
+#overview :is(.launch,.monitor .cardhead) .eyebrow{color:#c5eea3}
+#overview .launch .primary{background:#c5eea3;color:#163c28}
+#overview .launch .secondary{background:transparent;color:white;border-color:#80a38b}
+#overview button:hover{filter:brightness(.92)}
+#overview .mast{padding:26px 0}
+#overview h1{font-size:clamp(34px,4vw,58px)}
+#overview input:not([type=checkbox]){padding:9px;border:1px solid var(--line);border-radius:7px;max-width:100%}
+#overview :is(section,details){scroll-margin-top:16px}
+.studioGrid{display:grid;grid-template-columns:152px minmax(0,1fr);gap:24px}
+.studioBody{min-width:0}
+.toolbar,.switcher{display:flex;align-items:center;gap:10px}
+.toolbar{padding:14px 0;justify-content:space-between;flex-wrap:wrap}
+.switcher{background:var(--paper);padding:4px;border:1px solid var(--line);border-radius:10px;gap:4px}
+.switcher button{background:transparent;color:var(--muted);padding:7px 14px}
+#rail{position:sticky;top:16px;height:fit-content;display:grid;gap:4px;padding-top:12px}
+#rail a{padding:11px;text-decoration:none;border-radius:8px}
+#rail a:hover,#rail a:focus{background:var(--paper)}
+#overview[data-rail=off] .studioGrid{grid-template-columns:minmax(0,1fr)}
+#overview[data-rail=off] #rail{display:none}
+#overview[data-mode=simple] .pro,#overview[data-mode=advanced] .launch{display:none}
+#overview[data-density=Compact] :is(section:not(.monitor),.monitorbody){padding:14px}
+#overview[data-density=Compact] :is(.workspace,aside,.column){gap:10px}
+#overview[data-density=Compact] .readings>div{padding:6px}
+#overview[data-layout="Hardware first"] #hardware,#overview[data-layout="Design first"] #design{order:-1}
+#overview[data-readings="Chart only"] #liveMetrics,#overview[data-readings=Essential] #liveMetrics>div:nth-child(n+5){display:none}
+#overview .monitor:fullscreen,#overview .monitor.expanded{overflow:auto;border-radius:0;padding:3vw;background:var(--paper)}
+#overview .monitor.expanded{position:fixed;inset:0;z-index:5}
+.monitor:is(:fullscreen,.expanded) canvas{height:36vh}
+#appearance .fields{margin-top:16px}
+#trend{height:clamp(145px,24vw,270px);cursor:crosshair;touch-action:pan-y}
+#experiments{margin-bottom:24px}
+#experiments .fields{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+#coach{padding:12px;background:var(--surface);border-left:3px solid var(--accent)}
+#coach:empty{display:none}
+@media(min-width:961px){.workspace{grid-template-columns:minmax(0,1fr) minmax(300px,var(--monitor))}}
+@media(max-width:1100px){.studioGrid{display:block}#rail{position:static;display:flex;overflow:auto;padding:0 0 8px;white-space:nowrap}.toolbar{gap:6px}}
+@media(max-width:760px){#overview .shell{padding-inline:14px}#overview .toolbar button{font-size:12px;padding:8px}.toolbar{justify-content:flex-start}.fields>*,.launch>div{min-width:0}}

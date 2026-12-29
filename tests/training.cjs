@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const tf=require("../docs/vendor/tf.min.js");
 const sources=["settings","engine","worker"].map(name=>fs.readFileSync(require.resolve("../docs/"+name+".js"),"utf8"));
 const messages=[];
-const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode,modelCost})",{
+const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode,modelCost,scheduledRate})",{
   importScripts(){},self:{crypto:globalThis.crypto},crypto:globalThis.crypto,tf,TextEncoder,Int32Array,Float32Array,performance,
   postMessage(m){messages.push(structuredClone(m));}
 });
@@ -85,5 +85,18 @@ test("v3 architecture calculator agrees with actual weight shapes",async()=>{
     m.dispose();
     b.config.activation=99;
     assert.throws(()=>api.restore(b),/Activation/);
+  }
+});
+
+test("all optimizers resume accumulated batches and keep scheduled rates",async()=>{
+  for (const optimizer of [0,1,2,3]) {
+    messages.length=0;
+    const opts={...settings,steps:12,optimizer,warmup:2,schedule:2,accumulation:2,decay:0.01,clip:0.5,dropout:0.1,saveEvery:6};
+    const full=await api.train({text,settings:opts,save:true});
+    const recovery=messages.find(m=>m.state?.step===6).state;
+    const resumed=await api.train({text,recovery,save:true});
+    assert.equal(resumed.training.history.at(-1).tokens,192);
+    assert(Math.abs(api.scheduledRate(opts,12,12)-opts.learningRate*0.1)<1e-9);
+    assert(Math.abs(full.training.history.at(-1).valid-resumed.training.history.at(-1).valid)<1e-4);
   }
 });

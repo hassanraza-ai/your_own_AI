@@ -65,6 +65,12 @@
 <div class="controls"><button class="link" id="resume">Resume latest</button><button class="link" id="forget">Clear recovery</button></div></fieldset>
 <div class="controls actions"><button id="benchmark" class="link">Benchmark</button><button id="tune" disabled class="secondary">Fine-tune loaded model</button><button id="train" class="primary">Start training <span>→</span></button><button id="cancel" hidden class="secondary">Cancel</button></div><p id="benchmarkResult" role="status" class="hint"></p>
 <div id="runActions" class="controls" hidden><button id="pauseRun" class="secondary">Pause</button><button id="saveRun" class="secondary">Save checkpoint</button><button id="stopRun" class="secondary">Finish now</button></div>
+<details id="transfer"><summary>Transfer learning</summary>
+<label for="tuning">Which weights should change?</label>
+<select id="tuning"><option value="full">All weights</option><option value="head">Output and final normalization</option><option value="last">Last block and output</option></select>
+<p class="hint">Choose a pretrained Library model or import a native Studio JSON. Frozen layers keep their weights. Tied embeddings stay frozen in both partial modes. Use the Fine-tune button above to train.</p>
+<button class="secondary" id="routing">Load routing exercise</button>
+<p class="hint" id="routeNote">A tiny pretrained model routes six support keywords to queues A, B or C. Load its revised labels, then fine-tune just the output for 80 updates. This replaces the active model, editor text and settings.</p></details>
 <p class="hint">Fine-tuning keeps the loaded architecture and vocabulary. It starts a new optimizer with the selected training settings.</p></section>
 <section id="playground"><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
 <p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>

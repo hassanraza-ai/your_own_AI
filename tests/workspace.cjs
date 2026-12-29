@@ -128,6 +128,11 @@ test("dashboard manages advanced mode, presets and archived runs without browser
   assert.match(el("cursor").textContent,/1.3/);
   el("duplicate").click();
   assert.equal(el("backend").value,"cpu");
+  el("train").click();
+  workers.at(-1).reply({type:"model",bundle});
+  await settle();
+  assert.match(el("samples").children[0].textContent,/preview skipped/);
+  assert.equal(el("restoreRun").disabled,false);
   el("resetLayout").click();
   assert.equal(el("overview").dataset.mode,"simple");
 });

@@ -154,6 +154,8 @@ function start(data) {
       modelWorker=worker; model=m.bundle; job=undefined; busy=false; controls();
       el("status").textContent=data.type==="load" ? "Imported model ready" : "Model ready";
       resetConversation(); buildNetwork();
+      if (data.tutorial) lesson(2,"2 / 3 · Training finished. Start with “red ” and predict 24 tokens at temperature zero.","Generate a sample →");
+      else if (tutorial) lesson(0,"A new model is active. Start again to try the guided experiment.","Restart tutorial →");
       el("compare").hidden=!m.comparison;
       if (m.comparison) {
         el("compared").textContent="16 greedy tokens from "+JSON.stringify(m.comparison.prompt)+" · best step "+model.training.bestStep;

@@ -172,3 +172,19 @@ test("Use sample learns the complete demonstration sentence on the CPU",{
     assert.equal(result,el("corpus").value.split("\n")[0]);
   } finally { model.dispose(); }
 });
+
+test("Library runs a built-in through the active worker without writing personal records",()=>{
+  const {el,workers,records}=mount();
+  el("taskModel").value="1";el("taskModel").onchange();
+  el("taskDataset").click();
+  assert(el("corpus").value.includes("cat=gato"));
+  el("runTask").click();
+  const worker=workers[0];
+  const bundle=JSON.parse(worker.data.json);
+  worker.reply({type:"model",bundle});
+  assert.equal(worker.data.type,"generate");
+  assert.equal(worker.data.prompt,"cat=");
+  assert.equal(worker.data.stops[0],"\n");
+  assert.equal(worker.data.settings.temperature,0);
+  assert.equal(records.size,0);
+});

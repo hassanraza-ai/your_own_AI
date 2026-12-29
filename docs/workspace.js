@@ -135,7 +135,7 @@ el("guide").onclick=()=>{
     lesson(0,"Change the prompt or temperature and generate again. Download your model to reuse it.","Restart tutorial →");
   }
 };
-if (typeof workerURL==="undefined" && "serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+if (typeof workerURL==="undefined" && "serviceWorker" in navigator && !document.querySelector('meta[name="studio-desktop"]') && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register("./sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{
     el("offline").textContent="Offline studio ready · Use your browser’s install menu where supported.";
   }).catch(()=>{el("offline").textContent="Offline caching unavailable. Use the standalone build.";});

@@ -15,6 +15,10 @@ The demo repeats two lines 24 times. Training and validation both see the same p
 
 The color tutorial and gallery remain available for a guided run or a ready-made model. To exercise the full CPU demo in the test suite, run `YOAI_SAMPLE=1 node --test tests/workspace.cjs` on a POSIX shell.
 
+## Try the trained examples
+
+Open [Library → Trained examples](https://hassanraza-ai.github.io/your_own_AI/#library) and choose **Load & run**. The studio includes three small task-specific models. Try `82=` for even or odd, `cat=` for Spanish flashcards and `Japan=` for capitals. These examples are available independently of browser storage. Select **Load training text** to see their data. See [checks and training recipes](GALLERY.md#task-models-in-the-library).
+
 ## Continue learning
 
 - **Resume latest** restores optimizer, weights and random state using the same text. Recovery is enabled by default on secure origins and uses one replaceable slot. Clear it on shared devices.

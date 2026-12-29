@@ -13,7 +13,27 @@ function randomSource(seed) {
   return next;
 }
 
-const STUDIO_FORMAT="your-own-ai.transformer.v3";
+const PREVIOUS_FORMAT="your-own-ai.transformer.v3";
+const STUDIO_FORMAT="your-own-ai.transformer.v4";
+
+// Float32 little-endian data stays compact even inside a portable JSON checkpoint.
+function packFloats(values) {
+  const bytes=new Uint8Array(values.length*4);
+  const view=new DataView(bytes.buffer);
+  for (let i=0;i<values.length;i++) view.setFloat32(i*4,values[i],true);
+  const chunks=[];
+  for (let i=0;i<bytes.length;i+=16384) chunks.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
+  return {f32:btoa(chunks.join(""))};
+}
+function unpackFloats(value,n) {
+  if (typeof value?.f32!=="string" || value.f32.length!==4*Math.ceil(n*4/3)) throw Error("Invalid packed weights.");
+  const raw=atob(value.f32);
+  if (raw.length!==4*n) throw Error("Invalid packed weights.");
+  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),view=new DataView(bytes.buffer);
+  const result=new Float32Array(n);
+  for (let i=0;i<n;i++) result[i]=view.getFloat32(4*i,true);
+  return result;
+}
 const SUBWORD_FORMAT = "your-own-ai.transformer.v2";
 
 // Each merge references earlier token IDs only. Zero is always unknown.
@@ -45,18 +65,18 @@ function prepare(text, validationPercent = FIELDS.validationPercent.default, con
   for (const c of chars) { boundary+=c.length; if (++seen===split) break; }
   const left=chars.slice(0,boundary),right=chars.slice(boundary);
   const vocab=source ? source.vocab.slice() : [...new Set(left)];
-  if (vocab.length<2 || vocab.length>2048) throw Error("Use 2 to 2,048 distinct training characters.");
+  if (vocab.length<2 || vocab.length>VOCAB_LIMIT) throw Error("Use 2 to 8,192 distinct training characters.");
   const merges=source?.merges?.slice() || [];
   let train=encode(left,vocab,merges);
   if (!source && mode==="bpe") {
     // Fit on a bounded training prefix, then apply to the whole partition.
     let prefix=train.slice(0,65536);
     const known=new Set(vocab);
-    while (vocab.length<2048 && merges.length<budget) {
+    while (vocab.length<VOCAB_LIMIT && merges.length<budget) {
       const counts=new Map();
       let best=2, pair;
       for (let i=1;i<prefix.length;i++) {
-        const a=prefix[i-1],b=prefix[i],key=a*4096+b;
+        const a=prefix[i-1],b=prefix[i],key=a*(VOCAB_LIMIT+1)+b;
         const count=(counts.get(key)||0)+1;
         counts.set(key,count);
         if (count<=best) continue;
@@ -125,7 +145,8 @@ class Transformer {
       let data;
       if (values) {
         data = values[name];
-        if (!Array.isArray(data) || data.length !== n || !data.every(x => Number.isFinite(x) && Math.abs(x) <= 1e6))
+        if (!Array.isArray(data)) data=unpackFloats(data,n);
+        if (data.length !== n || !data.every(x => Number.isFinite(x) && Math.abs(x) <= 1e6))
           throw Error("Invalid or missing model weights: " + name);
       }
       this.weights[name] = tf.tidy(() => {
@@ -250,10 +271,10 @@ class Transformer {
 }
 
 function restore(bundle) {
-  const modern=bundle?.format===STUDIO_FORMAT;
+  const modern=[STUDIO_FORMAT,PREVIOUS_FORMAT].includes(bundle?.format);
   const merges = modern || bundle?.format===SUBWORD_FORMAT ? bundle.merges : [];
-  if (![FORMAT,SUBWORD_FORMAT,STUDIO_FORMAT].includes(bundle?.format) || !Array.isArray(merges) || merges.length>(modern?128:32) || (!modern && bundle.config?.expansion !== CONFIG.expansion)
-      || !Array.isArray(bundle.vocab) || bundle.vocab.length < 2 || bundle.vocab.length > 2048
+  if (![FORMAT,SUBWORD_FORMAT,PREVIOUS_FORMAT,STUDIO_FORMAT].includes(bundle?.format) || !Array.isArray(merges) || merges.length>(modern?512:32) || (!modern && bundle.config?.expansion !== CONFIG.expansion)
+      || !Array.isArray(bundle.vocab) || bundle.vocab.length < 2 || bundle.vocab.length > VOCAB_LIMIT
       || bundle.vocab.length-merges.length<2
       || !bundle.vocab.every((c,i) => {
         if (typeof c!=="string" || !c.length || c.length>16) return false;
@@ -272,6 +293,7 @@ function restore(bundle) {
       throw Error("Unsupported architecture.");
     config.kind="mean";
   }
+  checkBudget(config,bundle.vocab.length);
   const model=new Transformer(bundle.vocab,bundle.weights,Math.random,config);
   model.merges=merges;
   return model;

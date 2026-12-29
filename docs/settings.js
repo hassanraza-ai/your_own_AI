@@ -6,7 +6,7 @@ const FIELDS = {
   validationPercent: {label:"Validation share (%)", min:5, max:30, default:10},
   seed: {label:"Training seed", min:0, max:2147483647, default:42},
   context: {label:"Context (tokens)", choices:[8,16,24,32,48,64,96,128,256,512,1024,2048], default:24},
-  width: {label:"Embedding width", choices:[16,32,48,64,96,128,192,256], default:32},
+  width: {label:"Embedding width", choices:[16,32,48,64,96,128,192,256,320], default:32},
   heads: {label:"Attention heads", choices:[1,2,4], default:2},
   layers: {label:"Decoder blocks", choices:[1,2,3,4,6,8,10,12], default:2},
   temperature: {label:"Temperature", min:0, max:2, decimal:true, default:0.7},

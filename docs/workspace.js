@@ -198,3 +198,38 @@ el("routing").onclick=()=>{
   el("routeNote").textContent="Try Generate first. You should see fee=A. Select Fine-tune loaded model, then Generate again. The new target is fee=C. Try login= or box= too.";
   start({type:"load",json:JSON.stringify(routingBase)});
 };
+
+// The large checkpoint never enters the default offline cache.
+function runQueryPrompt(prompt) {
+  modelWorker.queryPrompt=prompt;
+  el("queryState").textContent="Generating SQL locally…";
+  el("prompt").value=prompt;
+  for (const key of GENERATION_KEYS) el(key).value=FIELDS[key].default;
+  el("temperature").value=0;el("count").value=18;el("stopStrings").value="\\n";
+  el("generate").click();
+}
+el("queryInput").oninput=()=>{el("queryOutput").hidden=true;};
+el("queryExamples").onchange=()=>{
+  el("queryInput").value=el("queryExamples").value;
+  el("queryInput").oninput();
+};
+el("queryCancel").onclick=()=>{
+  if (job?.queryDownload) {
+    el("cancel").click();
+    el("queryState").textContent="Download cancelled.";
+  }
+};
+el("queryRun").onclick=()=>{
+  if (busy) return;
+  const text=el("queryInput").value.trim().toLowerCase().replace(/\s+/g," ").replace(/\s*:\s*$/,"");
+  if (!text) return notice("Enter a request for Query 10M.");
+  const prompt=text+":";
+  el("queryOutput").hidden=true;
+  if (modelWorker?.queryLoaded) return runQueryPrompt(prompt);
+  if (model && !confirm("Replace the active model and generation settings? Save your work first.")) return;
+  el("queryState").textContent="Starting download…";
+  start({type:"load",asset:"query10m",examplePrompt:prompt});
+};
+if (typeof workerURL!=="undefined") {
+  el("query10m").hidden=true;
+}

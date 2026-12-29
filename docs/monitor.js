@@ -9,6 +9,8 @@ const deviceLabels={
   tensorBytes:"Tracked tensor bytes",tensors:"Active tensors",weightBytes:"Weight footprint",
   checkpoint:"Recovery size",storage:"Origin storage",delay:"Timer delay",appMemory:"Page memory"
 };
+const hostSession=location.hostname==="127.0.0.1" && document.querySelector('meta[name="studio-desktop"]')?.content;
+if (hostSession) Object.assign(deviceLabels,{hostCPU:"Host CPU load",hostRAM:"Host RAM use",hostFree:"Available RAM"});
 function metricGrid(id,labels) {
   const grid=el(id),values={};
   for (const [key,name] of Object.entries(labels)) {
@@ -81,3 +83,21 @@ document.addEventListener("visibilitychange",()=>{
   else {previousTick=performance.now();watchPressure();}
 });
 watchPressure();
+
+if (hostSession) {
+  let sampling=false;
+  async function refreshHost() {
+    if (sampling || document.hidden) return;
+    sampling=true;
+    try {
+      const response=await fetch("/host-sample",{headers:{"X-Studio-Session":hostSession},cache:"no-store",redirect:"error"});
+      if (!response.ok) throw Error("Unavailable");
+      const {cpu,percent,total,available}=await response.json();
+      deviceReading("hostCPU",cpu+"%");
+      deviceReading("hostRAM",percent+"% of "+(total/1073741824).toFixed(1)+" GiB");
+      deviceReading("hostFree",(available/1073741824).toFixed(2)+" GiB");
+    } catch {for (const k of ["hostCPU","hostRAM","hostFree"]) deviceReading(k);}
+    finally {sampling=false;}
+  }
+  refreshHost();setInterval(refreshHost,2000);
+}

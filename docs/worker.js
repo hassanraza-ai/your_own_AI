@@ -6,6 +6,21 @@ async function scalar(tensor) {
   finally { tensor.dispose(); }
 }
 
+async function numbers(tensor) {
+  try { return Array.from(await tensor.data()); }
+  finally {tensor.dispose();}
+}
+
+function vectorNorm(items) {
+  return tf.addN(Object.values(items).map(t=>t.square().sum())).sqrt();
+}
+
+function resources(model) {
+  const {numBytes,numTensors,unreliable}=tf.memory();
+  const parameters=Object.values(model.weights).reduce((n,t)=>n+t.size,0);
+  return {tensorBytes:numBytes,tensors:numTensors,approximate:!!unreliable,weightBytes:parameters*4,parameters};
+}
+
 async function weightsOf(model) {
   return Object.fromEntries(await Promise.all(Object.entries(model.weights)
     .map(async ([name,t])=>[name,Array.from(await t.data())])));
@@ -62,7 +77,7 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
   model.merges=data.merges;
   const optimizer=tf.train.adam(learningRate);
   const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
-  const validate=()=>scalar(tf.tidy(()=>model.loss(data.valid,offsets)));
+  const validate=()=>numbers(tf.tidy(()=>model.loss(data.valid,offsets,true)));
   const bundle={format:data.merges.length || config.kind?SUBWORD_FORMAT:FORMAT,config,vocab:data.vocab,merges:data.merges};
   const start=recovery?.step || 0;
   const end=start===steps ? Math.min(2000,start+steps) : steps;
@@ -70,27 +85,39 @@ async function train({text,settings,mode,kind,source,recovery,save}) {
   if (end>2000 || !Number.isInteger(start) || start<0 || start>=end) throw Error("Run limit reached. Fine-tune to start another run.");
   try {
     if (recovery) await restoreAdam(optimizer,recovery.slots,model,start);
-    const baseline=await validate();
+    const [baseline,baselineAccuracy]=await validate();
     let best=recovery?.best ?? Infinity, bestStep=recovery?.bestStep || 0, weights=recovery?.weights;
-    const history=recovery?.history?.slice() || [{step:0,valid:baseline}];
+    const history=recovery?.history?.slice() || [{step:0,valid:baseline,accuracy:baselineAccuracy}];
     const unknown=data.train.reduce((n,id)=>n+(id===0),0);
     const started=performance.now();
-    postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown});
+    postMessage({type:"progress",step:start,steps:end,valid:baseline,backend:tf.getBackend(),unknown,accuracy:baselineAccuracy,...resources(model)});
     let total=0;
     for (let step=start+1;step<=end;step++) {
       const batch=Array.from({length:batchSize},()=>Math.floor(rng()*(data.train.length-context)));
-      const loss=await scalar(tf.tidy(()=>optimizer.minimize(()=>model.loss(data.train,batch),true,Object.values(model.weights))));
+      const evaluate=step%10===0 || step===end;
+      const [loss,gradientNorm,weightNorm]=await numbers(tf.tidy(()=>{
+        const {value,grads}=tf.variableGrads(()=>model.loss(data.train,batch),Object.values(model.weights));
+        optimizer.applyGradients(grads);
+        return evaluate ? tf.stack([value,vectorNorm(grads),vectorNorm(model.weights)]) : value.reshape([1]);
+      }));
       if (!Number.isFinite(loss)) throw Error("Training diverged. Try a lower learning rate.");
       total+=loss;
-      if (step%10===0 || step===end) {
+      if (evaluate) {
         const trainLoss=total/(step-history.at(-1).step);
-        const valid=await validate();
+        const [valid,accuracy]=await validate();
         if (!Number.isFinite(valid)) throw Error("Non-finite validation loss.");
-        history.push({step,train:trainLoss,valid});
+
         const checkpoint=save && digest && (step%50===0 || step===end || step===10);
         const current=valid<best || checkpoint ? await weightsOf(model) : null;
         if (valid<best) {best=valid;bestStep=step;weights=current;}
-        postMessage({type:"progress",step,steps:end,train:trainLoss,valid,elapsed:performance.now()-started,updates:step-start});
+        const elapsed=performance.now()-started, updates=step-start;
+        const rate=updates*1000/Math.max(1,elapsed);
+        const work=batchSize*context;
+        const row={step,train:trainLoss,valid,accuracy,bestStep,learningRate,gradientNorm,weightNorm,
+          perplexity:Math.exp(valid),gap:valid-trainLoss,elapsed,updates,rate,msPerStep:elapsed/updates,
+          tokensPerSecond:rate*work,tokens:step*work,passes:step*work/data.train.length,...resources(model)};
+        history.push(row);
+        postMessage({type:"progress",steps:end,...row});
         if (checkpoint) postMessage({type:"checkpoint",state:{step,options,digest,random:rng.state(),
           latest:{...bundle,weights:current},slots:await captureAdam(optimizer),best,bestStep,weights,history}});
         total=0;
@@ -131,7 +158,7 @@ self.onmessage=async ({data})=>{
           comparison={prompt,before:before.generate(prompt,16,0),after:active.generate(prompt,16,0)};
         } finally {before.dispose();}
       }
-      postMessage({type:"model",bundle,comparison});
+      postMessage({type:"model",bundle,comparison,resources:resources(active)});
     }
     if (data.type==="inspect") {
       const view=active.inspect(data.prompt,data.layer,data.head);

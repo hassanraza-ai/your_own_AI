@@ -43,6 +43,7 @@ function previewCost(values) {
   const preview=el("modelCost"),flow=el("designFlow");
   flow.textContent=(subwords?"BPE":"Characters")+" → "+values.width+" features → "+values.layers+" × "+
     (mean?"mean":values.heads+" heads")+" → "+values.width*values.expansion+" hidden → "+vocab+" outputs";
+  if (!Number.isFinite(vocab)) {preview.textContent="Check the BPE budget.";return;}
   if (!baseVocabulary) {preview.textContent="Add training text to estimate the cost.";return;}
   if (baseVocabulary>2048) {preview.textContent="Too many symbols. Limit the training vocabulary to 2,048.";return;}
   const c=modelCost(values,vocab,mean);
@@ -62,7 +63,7 @@ function updatePlan() {
   el("presetHint").textContent = match ? PRESETS[match].hint : "Custom settings. Choose a template to restore its defaults.";
   el("planTitle").textContent = match ? PRESETS[match].name : "Custom setup";
   previewCost(values);
-  el("planSteps").textContent = el("steps").value || "—";
+  el("planSteps").textContent=values.epochs ? values.epochs+" corpus equivalents" : el("steps").value || "—";
   el("planLayers").textContent = values.layers + " / " + (el("kind").value==="mean"?"mean":values.heads);
   el("planContext").textContent = values.context + " tokens";
   el("planSplit").textContent = el("validationPercent").value ? values.validationPercent + "%" : "—";
@@ -119,16 +120,21 @@ function draw() {
   ctx.strokeStyle = "#dde5da";
   for (let y=10; y<h; y+=40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
   if (points.length < 2) return;
-  const vals = points.map(p => p.valid);
-  const min = Math.min(...vals), range = Math.max(...vals)-min || 1;
-  ctx.strokeStyle="#48814a"; ctx.lineWidth=3; ctx.beginPath();
-  points.forEach((p,i) => {
-    const x = p.step/points.at(-1).step*(w-4)+2, y = h-8-(p.valid-min)/range*(h-16);
-    if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
-  });
-  ctx.stroke(); ctx.lineWidth=1;
+  const values=points.flatMap(p=>[p.valid,p.train]).filter(Number.isFinite);
+  const min=Math.min(...values),range=Math.max(...values)-min||1;
+  const first=points[0].step,span=points.at(-1).step-first || 1;
+  for (const [key,color] of [["train","#d77c36"],["valid","#54985d"]]) {
+    ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();
+    points.filter(p=>Number.isFinite(p[key])).forEach((p,i)=>{
+      const x=(p.step-first)/span*(w-4)+2,y=h-8-(p[key]-min)/range*(h-16);
+      if (i) ctx.lineTo(x,y);else ctx.moveTo(x,y);
+    });
+    ctx.stroke();
+  }
+  ctx.lineWidth=1;
 }
 function cleanJob() {
+  globalThis.finishLive?.();
   job?.terminate(); job = undefined; busy=false; controls();
 }
 function failure(message) {
@@ -145,7 +151,7 @@ function start(data) {
   job = worker; busy = true; controls();
   el("notice").hidden=true;
   el("status").textContent=data.type === "load" ? "Reading model…" : "Preparing dataset…";
-  el("eta").textContent=""; el("runtime").textContent="";
+  el("coach").textContent="";el("eta").textContent=""; el("runtime").textContent="";
   points=[]; draw(); el("bar").value=0; el("progressText").textContent="0 steps";
   el("loss").textContent=el("val").textContent="—";
   worker.onerror = event => failure(event.message || "The training worker could not start.");
@@ -196,6 +202,10 @@ function start(data) {
         el("after").textContent=m.comparison.after;
       }
       const meta=model.training;
+      if (data.type==="train" && meta?.history) {
+        points=meta.history;draw();
+        if (meta.reason!=="complete") el("eta").textContent="Finished at step "+meta.history.at(-1).step+" of "+meta.steps;
+      }
       const {context,layers,heads,width}=model.config;
       el("activeSpec").textContent=(model.config.kind==="mean"?"Causal mean":"Transformer")+" · "+(model.merges?.length?"BPE":"characters")+" · " + context + "-token context · width " + width + " · " + layers + " blocks · " + heads + " heads";
       el("activeSpec").hidden=false;
@@ -291,6 +301,7 @@ el("benchmark").onclick=()=>{
   if (!settings) return;
   const worker=new Worker("worker.js");
   job=worker; busy=true; controls();
+  el("runActions").hidden=true;
   const result=el("benchmarkResult");
   result.textContent="Timing five updates…";
   worker.onerror=()=>{cleanJob();result.textContent="Benchmark failed.";};
@@ -298,12 +309,12 @@ el("benchmark").onclick=()=>{
     if (m.type==="error") {cleanJob();result.textContent=m.message;}
     if (m.type==="benchmark") {
       cleanJob();
-      result.textContent=m.device.toUpperCase()+" · "+m.rate.toFixed(2)+" steps/s · about "+Math.ceil(settings.steps/m.rate)+" s for "+settings.steps+" steps. Short sample, actual time varies.";
+      result.textContent=m.device.toUpperCase()+" · "+m.rate.toFixed(2)+" steps/s · about "+Math.ceil(m.target/m.rate)+" s for "+m.target+" steps. Short sample, actual time varies.";
     }
   };
   worker.postMessage({...trainingRequest(settings),settings:{...settings,patience:0,seconds:0},save:false,benchmark:true});
 };
-el("cancel").onclick=() => {cleanJob(); el("status").textContent=model ? "Canceled · previous model ready" : "Canceled";};
+el("cancel").onclick=() => {if(el("benchmarkResult").textContent==="Timing five updates…") el("benchmarkResult").textContent="Benchmark canceled.";cleanJob(); el("status").textContent=model ? "Canceled · previous model ready" : "Canceled";};
 el("open").onclick=() => el("modelFile").click();
 el("modelFile").onchange=async e => {
   const file=e.target.files[0]; e.target.value="";

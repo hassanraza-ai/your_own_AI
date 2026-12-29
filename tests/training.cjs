@@ -1,0 +1,43 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const vm=require("node:vm");
+const fs=require("node:fs");
+const tf=require("../docs/vendor/tf.min.js");
+const sources=["settings","engine","worker"].map(name=>fs.readFileSync(require.resolve("../docs/"+name+".js"),"utf8"));
+const messages=[];
+const api=vm.runInNewContext(sources.join("\n")+"\n;({train,prepare,restore,presetValues,run,encode})",{
+  importScripts(){},self:{crypto:globalThis.crypto},crypto:globalThis.crypto,tf,TextEncoder,Int32Array,Float32Array,performance,
+  postMessage(m){messages.push(structuredClone(m));}
+});
+const text="abc abc 🙂 xyz ".repeat(110);
+const settings={...api.presetValues("quick"),steps:20,context:8,batchSize:1};
+test("resume Adam state with the original text only",async()=>{
+  messages.length=0;
+  const full=await api.run({text,settings,save:true,gpu:true});
+  assert(messages.some(m=>m.type==="fallback"));
+  const recovery=messages.find(m=>m.type==="checkpoint").state;
+  assert.equal(recovery.step,10);
+  await assert.rejects(api.train({text:text+"x",recovery}),/original/);
+  await assert.rejects(api.train({text,recovery:{...recovery,slots:[]}}),/optimizer/);
+  await api.train({text,recovery,save:true});
+  const a=messages.filter(m=>m.state?.step===20);
+  assert.equal(a.length,2);
+  let delta=0;
+  for (const [key,row] of Object.entries(a[0].state.latest.weights))
+    row.forEach((v,i)=>delta=Math.max(delta,Math.abs(v-a[1].state.latest.weights[key][i])));
+  assert(delta<1e-5,"max weight delta "+delta);
+  assert(full.training.bestStep>0);
+});
+test("BPE preserves Unicode, excludes holdout and rejects invalid merge IDs",async()=>{
+  const data=api.prepare(text+"Ω",10,8,"bpe");
+  assert(data.merges.length>0);
+  assert.equal(data.valid.at(-1),0);
+  const ids=api.encode(text,data.vocab,data.merges);
+  assert.equal(Array.from(ids,i=>data.vocab[i-1]).join(""),text);
+  const bundle=await api.train({text,settings:{...settings,steps:10},mode:"bpe"});
+  const m=api.restore(JSON.parse(JSON.stringify(bundle)));
+  assert(m.generate("abc",3,0).length>3);
+  m.dispose();
+  bundle.merges[0][0]=9999;
+  assert.throws(()=>api.restore(bundle),/JSON/);
+});

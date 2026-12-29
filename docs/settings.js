@@ -29,7 +29,23 @@ Object.assign(FIELDS,DESIGN,{
   dropout:{label:"Dropout",min:0,max:0.8,default:0,decimal:true,hint:"Randomly mask feed-forward units during training."},
   merges:{label:"BPE merge budget",min:0,max:128,default:32,hint:"Maximum additional vocabulary entries in BPE mode."}
 });
-const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed","dropout","merges"];
+const RUN_FIELDS={
+  optimizer:choice("Optimizer",["Adam","AdamW","SGD","RMSProp"],"AdamW uses decoupled weight decay."),
+  schedule:choice("Rate schedule",["Constant","Linear","Cosine"],"Decay reaches 10% of the peak after warmup."),
+  warmup:{label:"Warmup steps",min:0,max:2000,default:0,hint:"Ramp up the rate from zero."},
+  decay:{label:"Weight decay",min:0,max:1,decimal:true,default:0,hint:"Set above zero to regularize weights. Coupled L2 except for AdamW."},
+  clip:{label:"Gradient clip",min:0,max:100,decimal:true,default:0,hint:"Maximum global norm. Zero disables clipping."},
+  accumulation:{label:"Accumulate batches",choices:[1,2,4,8],default:1,hint:"Average this many batches per update."},
+  epochs:{label:"Epoch equivalents",min:0,max:100,default:0,decimal:true,hint:"Random samples equal to N corpus lengths. Overrides steps, bounded to 10–2,000."},
+  evaluateEvery:{label:"Validate every",min:1,max:500,default:10,hint:"Updates between evaluations."},
+  saveEvery:{label:"Save every",min:1,max:2000,default:50,hint:"Checkpoint updates also evaluate validation loss."},
+  patience:{label:"Early stop patience",min:0,max:2000,default:0,hint:"Stop after this many evaluations without improvement. Zero disables."},
+  seconds:{label:"Time limit (s)",min:0,max:86400,default:0,hint:"Active time per session. Zero disables."},
+  workload:choice("Workload",["Eco","Balanced","Performance","Custom"],"Adjust idle time between steps, not a CPU cap.",1),
+  idle:{label:"Custom idle (ms)",min:0,max:2000,default:20,hint:"Sleep after each update in Custom mode."}
+};
+Object.assign(FIELDS,RUN_FIELDS);
+const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed","dropout","merges",...Object.keys(RUN_FIELDS)];
 const ARCH_KEYS = ["context","width","heads","layers"];
 const TRAIN_KEYS = [...OPTIMIZER_KEYS,...ARCH_KEYS,...DESIGN_KEYS];
 const GENERATION_KEYS = ["temperature","count","topK"];

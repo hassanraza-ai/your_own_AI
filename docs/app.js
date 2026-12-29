@@ -214,7 +214,7 @@ function start(data) {
     if (m.type==="token" && !chatPrefix) {
       el("output").textContent=m.text; el("output").hidden=false;
       el("tokenInfo").hidden=false;
-      el("tokenInfo").textContent="Token "+m.index+" · "+JSON.stringify(m.token)+" · "+(100*m.probability).toFixed(2)+"% before sampling controls";
+      el("tokenInfo").textContent="Token "+m.index+" · "+JSON.stringify(m.token)+" · "+(100*m.probability).toFixed(2)+"% raw · "+(100*m.chance).toFixed(2)+"% sampled";
     }
     if (m.type === "generated") {
       busy=false; controls();
@@ -311,13 +311,18 @@ el("modelFile").onchange=async e => {
   if (file.size > 32*1024*1024) return notice("Choose a model JSON under 32 MiB.");
   try {start({type:"load",json:await file.text()});} catch (err) {notice(err.message);}
 };
+function requestGeneration(prompt,settings) {
+  const stops=el("stopStrings").value.split("\n").filter(Boolean).map(s=>s.replaceAll("\\n","\n"));
+  el("tokenInfo").hidden=true;
+  modelWorker.postMessage({type:"generate",prompt,settings,stops});
+}
 el("generate").onclick=() => {
   const prompt=el("prompt").value;
   if (!prompt) {el("prompt").focus(); return notice("Enter a prompt to start generation.");}
   const settings = validatedControls(GENERATION_KEYS);
   if (!settings) return;
   busy=true; controls(); el("status").textContent="Generating…";
-  modelWorker.postMessage({type:"generate",prompt,settings});
+  requestGeneration(prompt,settings);
 };
 el("download").onclick=() => {
   const url=URL.createObjectURL(new Blob([JSON.stringify(model)],{type:"application/json"}));

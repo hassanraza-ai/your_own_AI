@@ -35,11 +35,13 @@
 <p>Two studio examples trained on repeating sequences. Load one to inspect its predictions or fine-tune it.</p>
 <div class="controls"><button class="secondary" id="colors">Colors · Transformer</button><button class="secondary" id="sky">Night sky · Causal mean</button></div></div></div>
 <div class="workspace"><div class="column">
-<section id="dataset"><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link">Use sample</button></div>
+<section id="dataset"><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link" aria-describedby="sampleInfo">Use sample</button></div>
+<p class="hint" id="sampleInfo">Use sample loads a repeating pattern, Balanced CPU settings and a matching prompt.</p>
 <label id="drop" class="drop" for="file"><span class="uploadIcon" aria-hidden="true">↑</span><strong>Choose a text file</strong><small>or drop it here · UTF-8 .txt · up to 8 MiB</small></label><input id="file" class="fileinput" type="file" accept="text/plain,.txt">
 <label class="field" for="corpus">Corpus <span id="chars">0 characters</span></label><textarea id="corpus" rows="5" placeholder="Paste your training text here…" spellcheck="false"></textarea>
+<p id="sampleHelp" role="status" class="hint" hidden></p>
 <details><summary>Samples and cleanup</summary>
-<div class="controls"><button id="dialogue" class="link">Load dialogue</button><button class="link" id="patterns">Load patterns</button></div>
+<div class="controls"><button id="story" class="link">Original river story · harder</button><button id="dialogue" class="link">Load dialogue</button><button class="link" id="patterns">Load patterns</button></div>
 <p class="hint" id="stats">Use UTF-8 text. Cleanup trims lines and collapses extra spaces and blank lines.</p>
 <div class="controls"><button id="clean" class="secondary">Clean text</button><button id="undo" class="link" disabled>Undo cleanup</button></div></details>
 </section>

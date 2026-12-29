@@ -25,7 +25,11 @@ These are character predictions from learned weights. The runner passes the prom
 
 Use the bundled CPU trainer with Quick experiment, character mode, Transformer, seed 42, 1,200 updates, learning rate 0.01, cosine schedule, validation interval 50 and Performance workload. Use context 8 for parity and 16 for both flashcard sets. Keep batch size 2, one head, one layer, width 16 and all other template settings. Disable automatic recovery to match the evaluation cadence. Each record ends in a newline. The ordinary validation split contains repeated records, so its token accuracy does not measure generalization.
 
-The highest-performing validation checkpoints are rounded to six decimal places. The training history and data fingerprint are omitted. Run `node --test tests/examples.cjs` to check the saved weights against the 116 expected completions and count the largest model's variables.
+The highest-performing validation checkpoints are rounded to six decimal places. The training history and data fingerprint are omitted. Run `node --test tests/examples.cjs` to check the saved weights against the 116 expected completions and count the variables of the Studio 3.0 capacity fixture.
+
+## Transfer learning exercise
+
+Choose **Transfer learning → Load routing exercise** to try a pretrained support queue model. Generate one token after `fee=` before and after fine-tuning. The example reassigns six known keywords across three queues. All six test prompts use known words. See the [training recipe](DEVELOPMENT.md#transfer-recipe) and `tests/scale.cjs` for the frozen layer checks.
 
 ## Contribute a model
 

@@ -43,7 +43,12 @@ globalThis.studioMeter={
       if (m.backend) deviceReading("backend",m.backend.toUpperCase());
       showResources(m);
     }
-    if (m.type==="checkpoint") deviceReading("checkpoint",bytes(new Blob([JSON.stringify(m.state)]).size));
+    if (m.type==="checkpoint") {
+      const weightSize=weights=>Object.values(weights).reduce((n,v)=>n+(v.f32?.length || v.length*8),0);
+      const size=weightSize(m.state.latest.weights)+weightSize(m.state.weights)+
+        m.state.slots.reduce((n,s)=>n+(s.values.byteLength || s.values.length*8),0);
+      deviceReading("checkpoint","≈ "+bytes(size));
+    }
     if (m.type==="model") {deviceReading("backend","CPU · inference");showResources(m.resources);}
   }
 };

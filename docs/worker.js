@@ -254,14 +254,19 @@ self.onmessage=async ({data})=>{
     }
     if (data.type==="generate") {
       if (!active) throw Error("Train or import a model first.");
-      const {temperature,count,topK}=checkedValues(GENERATION_KEYS,data.settings);
+      const options=checkedValues(GENERATION_KEYS,{...defaultsFor(Object.keys(SAMPLING)),...data.settings});
+      const {temperature,count,topK}=options;
+      const stops=data.stops ?? [];
+      if (!Array.isArray(stops) || stops.length>8 || stops.some(s=>typeof s!=="string" || s.length<1 || s.length>64))
+        throw Error("Use up to eight stop strings of 1–64 characters each.");
+      options.stops=stops;
       let last=0;
-      const stream=({index,result,token,probability})=>{
+      const stream=({index,result,token,probability,chance})=>{
         if (index!==count && index!==1 && performance.now()-last<80) return;
         last=performance.now();
-        postMessage({type:"token",index,text:result,token,probability});
+        postMessage({type:"token",index,text:result,token,probability,chance});
       };
-      const text=active.generate(data.prompt,count,temperature,Math.random,topK,stream);
+      const text=active.generate(data.prompt,count,temperature,Math.random,topK,stream,options);
       postMessage({type:"generated",text});
     }
   } catch (error) {postMessage({type:"error",message:error.message});}

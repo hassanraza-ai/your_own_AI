@@ -274,7 +274,7 @@ el("streamFile").onchange=()=>{
   if (file.size>512*1048576) {clearStream();return notice("Choose a file no larger than 512 MiB.");}
   streamFile=file;el("tokenizer").value="char";el("corpus").readOnly=true;
   el("streamState").hidden=false;
-  el("streamState").textContent="Training from "+file.name+" · "+(file.size/1048576).toFixed(2)+" MiB. Editing text or loading a sample switches back to the editor.";
+  el("streamState").textContent="Training from "+file.name+" · "+(file.size/1048576).toFixed(2)+" MiB. Choose Use editor or load a sample to switch back.";
   el("modelCost").textContent="Exact stream vocabulary is checked by the worker before training.";
 };
 el("clearStream").onclick=()=>{clearStream();updatePlan();};

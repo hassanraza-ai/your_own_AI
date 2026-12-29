@@ -12,6 +12,7 @@ source = base64.b64encode(worker.encode()).decode()
 app = (root / "storage.js").read_text() + "\n" + (root / "app.js").read_text().replace('new Worker("worker.js")', 'new Worker(workerURL)')
 app += "\n" + (root / "gallery.js").read_text() + "\n" + (root / "workspace.js").read_text()
 app += "\n" + (root / "monitor.js").read_text()
+app += "\n" + (root / "studio.js").read_text()
 app = f'const workerURL = URL.createObjectURL(new Blob([Uint8Array.from(atob("{source}"), c => c.charCodeAt(0))], {{type:"text/javascript"}}));\n' + app
 css_link = '<link rel="stylesheet" href="style.css">'
 style = '<style>' + (root / "style.css").read_text() + '</style>'
@@ -23,6 +24,7 @@ app += '\nconst wikiURL = URL.createObjectURL(new Blob([' + json.dumps(wiki) + '
 app += '\nfor (const link of document.querySelectorAll(\'a[href^="wiki.html"]\')) link.href = link.getAttribute("href").replace("wiki.html", wikiURL);'
 html = (root / "index.html").read_text().replace(css_link, style).replace(analytics, '')
 html = html.replace('<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">', '')
+html = html.replace('<script src="studio.js" defer></script>', '')
 html = html.replace('<script src="monitor.js" defer></script>', '')
 html = html.replace('<script src="gallery.js" defer></script>', '')
 html = html.replace('<script src="workspace.js" defer></script>', '')

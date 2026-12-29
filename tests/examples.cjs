@@ -26,7 +26,7 @@ test("every bundled task completes all supported prompts from serialized weights
   }
 });
 
-test("maximum model parameter count matches the physical variables",()=>{
+test("Studio 3.0 maximum model parameter count matches the physical variables",()=>{
   const config={...studio.presetValues("balanced"),context:128,heads:4,width:96,layers:4,expansion:4,batchSize:1};
   const vocab=Array.from({length:2048},(_,i)=>String.fromCodePoint(0x4e00+i));
   const model=new studio.Transformer(vocab,null,Math.random,config);
@@ -37,7 +37,7 @@ test("maximum model parameter count matches the physical variables",()=>{
 });
 
 // Optional slow smoke test. This synthetic alphabet exercises every embedding row.
-test("maximum configuration completes ten CPU updates",{
+test("Studio 3.0 maximum configuration completes ten CPU updates",{
   skip:process.env.YOAI_MAX!=="1"
 },async()=>{
   const settings={...studio.presetValues("balanced"),context:128,heads:4,width:96,layers:4,expansion:4,batchSize:1,steps:10,workload:2};

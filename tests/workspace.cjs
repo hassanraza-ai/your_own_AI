@@ -131,3 +131,44 @@ test("dashboard manages advanced mode, presets and archived runs without browser
   el("resetLayout").click();
   assert.equal(el("overview").dataset.mode,"simple");
 });
+
+test("sample configures a learnable task and keeps the original story accessible",()=>{
+  const {el,workers}=mount();
+  el("story").click();
+  assert.match(el("corpus").value,/Mara/);
+  const oldStory=el("corpus").value;
+  el("example").click();
+  assert.equal(el("sampleHelp").hidden,false);
+  assert.equal(el("prompt").value,"The night train ");
+  assert.equal(Number(el("temperature").value),0);
+  assert.equal(Number(el("count").value),19);
+  el("train").click();
+  const {text,settings,mode,kind,gpu}=workers[0].data;
+  assert.equal(text,"The night train stops at the river.\nA red boat waits by the bridge.\n".repeat(24));
+  assert.equal(settings.steps,300);
+  assert.equal(mode,"char");
+  assert.equal(kind,"attention");
+  assert.equal(gpu,false);
+  el("cancel").click();el("story").click();
+  assert.equal(el("corpus").value,oldStory);
+});
+
+// The exact default walkthrough is slower than the unit tests. Run with
+// YOAI_SAMPLE=1 node --test tests/workspace.cjs
+test("Use sample learns the complete demonstration sentence on the CPU",{
+  skip: process.env.YOAI_SAMPLE!=="1"
+},async()=>{
+  const tf=require("../docs/vendor/tf.min.js");
+  const {el,workers}=mount();
+  el("example").click();
+  el("train").click();
+  const {train,restore}=vm.runInNewContext(["settings","engine","worker"].map(name=>read(name+".js")).join("\n")+
+    "\n;({train,restore})",{tf,self:{crypto:globalThis.crypto},crypto:globalThis.crypto,performance,TextEncoder,Int32Array,Float32Array,
+      importScripts(){},postMessage(){}});
+  const bundle=await train(workers[0].data);
+  const model=restore(bundle);
+  try {
+    const result=model.generate(el("prompt").value,Number(el("count").value),Number(el("temperature").value));
+    assert.equal(result,el("corpus").value.split("\n")[0]);
+  } finally { model.dispose(); }
+});

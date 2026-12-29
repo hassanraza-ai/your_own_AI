@@ -36,7 +36,23 @@ function replaceCorpus(text) {
   if (el("corpus").value && !confirm("Replace the current text? Save it first if you need a copy.")) return;
   el("corpus").value=text; count();
 }
-el("example").onclick=()=>replaceCorpus(sample);
+el("example").onclick=()=>{
+  if (busy) return;
+  if ((el("corpus").value || el("prompt").value || el("preset").value!=="balanced" || model)
+      && !confirm("Load the pattern demo? This replaces your text, prompt and training and generation settings. Save work you want to keep first.")) return;
+  el("preset").value="balanced"; el("preset").onchange();
+  el("tokenizer").value="char"; el("backend").value="cpu";
+  el("kind").value="attention"; el("kind").onchange();
+  el("corpus").value=sample; count();
+  el("prompt").value=samplePrompt;
+  el("temperature").value=0;
+  el("count").value=sample.split("\n")[0].length-samplePrompt.length;
+  el("topK").value=0;el("stopStrings").value="";
+  for (const key of Object.keys(SAMPLING)) el(key).value=FIELDS[key].default;
+  el("output").hidden=el("tokenInfo").hidden=el("inspection").hidden=true;
+  if (tutorial) lesson(0,"Pattern demo loaded. Start training below or restart the color tutorial.","Restart tutorial →");
+};
+el("story").onclick=()=>replaceCorpus(originalStory);
 el("dialogue").onclick=()=>replaceCorpus(dialogue);
 el("patterns").onclick=()=>replaceCorpus(patterns);
 el("clean").onclick=()=>{

@@ -338,7 +338,8 @@ self.onmessage=async ({data})=>{
       const restored=restore(bundle);
       active?.dispose(); active=restored;
       let comparison;
-      if (data.type==="train") {
+      // Avoid allocating a second large model solely for a preview.
+      if (data.type==="train" && resources(active).parameters<1000000 && active.config.context<512) {
         const start=data.recovery?.latest || data.source;
         const before=start ? restore(start) : new Transformer(bundle.vocab,null,randomSource(data.settings.seed),bundle.config);
         before.merges=active.merges;

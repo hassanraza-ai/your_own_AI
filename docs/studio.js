@@ -119,7 +119,7 @@ function setupStudio() {
     let label=summaries.map(summarize).join(" / ");
     if (run && other) {
       const a=run.bundle.training,b=other.bundle.training;
-      if (!a.datasetId || a.datasetId!==b.datasetId || a.context!==b.context ||
+      if (!run.datasetId || run.datasetId!==other.datasetId || a.context!==b.context ||
           a.validationPercent!==b.validationPercent || JSON.stringify(run.bundle.vocab)!==JSON.stringify(other.bundle.vocab))
         label+=" · Data, split, vocabulary or context may differ. Avoid comparing absolute losses.";
     }
@@ -186,10 +186,11 @@ function setupStudio() {
   function plot() {
     const ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height,key=el("metric").value;
     ctx.clearRect(0,0,w,h);el("cursor").textContent="";
-    const last=Math.max(1,...[run,other].map(item=>allRows(item).at(-1)?.step||0));
+    const selected=liveRows.length ? [{bundle:{training:{history:liveRows}}},other] : [run,other];
+    const last=Math.max(1,...selected.map(item=>allRows(item).at(-1)?.step||0));
     const begin=last*(1-1/Number(el("zoom").value));
     canvas.dataset.begin=begin;canvas.dataset.end=last-begin;
-    series=[run,other].filter(Boolean).map(item=>allRows(item).filter(r=>r.step>=begin && Number.isFinite(r[key])));
+    series=selected.filter(Boolean).map(item=>allRows(item).filter(r=>r.step>=begin && Number.isFinite(r[key])));
     const values=series.flat().map(r=>r[key]);
     if (!values.length) return;
     const low=Math.min(...values),span=Math.max(...values)-low || 1;
@@ -225,16 +226,22 @@ function setupStudio() {
     for (const old of (await list("Run/")).slice(12)) await localRecord("delete",old);
     await refreshRuns();
   });
-  let recent=[];
+  let recent=[],liveRows=[],lastChart=0;
+  globalThis.finishLive=()=>{liveRows=[];el("liveSeries").hidden=true;plot();};
   globalThis.recordEvent=(m,data)=>{
+    if (m.type==="error") globalThis.finishLive();
     if (m.type==="progress") {
       if (m.backend) recent=[];
       recent.push(m);recent=recent.slice(-6);
+      if (m.backend) liveRows=[];
+      liveRows.push(m);el("liveSeries").hidden=false;
+      if (performance.now()-lastChart>=Number(el("cadence").value)) {plot();lastChart=performance.now();}
       el("coach").textContent=advise(recent,devicePressure,data.settings?.clip);
     }
     if (m.type==="model" && data.type==="train") {
+      globalThis.finishLive();
       const t=m.bundle.training;
-      session={name:new Date().toISOString(),bundle:m.bundle,comparison:m.comparison,
+      session={name:new Date().toISOString(),datasetId:m.datasetId,bundle:m.bundle,comparison:m.comparison,
         setup:{settings:checkedValues(TRAIN_KEYS,t),kind:t.kind||"attention",mode:m.bundle.merges.length?"bpe":"char",device:t.backend}};
       refreshRuns();
       if (el("archive").checked) archive(session);

@@ -1,8 +1,15 @@
-# Your Own AI Studio 3.0
+# Your Own AI Studio 4.0
 
 Train a small language model on your own writing in a browser. Watch it learn, inspect which tokens it predicts and take your model with you.
 
-[Open studio](https://hassanraza-ai.github.io/your_own_AI/) · [Wiki](https://hassanraza-ai.github.io/your_own_AI/wiki.html) · [Studio 3.0 plan](studio-3/README.md) · [Verification](studio-3/verification.md) · [Developer guide](DEVELOPMENT.md) · [Community gallery](GALLERY.md)
+[Open studio](https://hassanraza-ai.github.io/your_own_AI/) · [Wiki](https://hassanraza-ai.github.io/your_own_AI/wiki.html) · [Studio 4.0 plan](studio-4/README.md) · [Verification](studio-4/verification.md) · [Developer guide](DEVELOPMENT.md) · [Community gallery](GALLERY.md)
+
+## Choose a starting point
+
+- **Older phone or laptop** — choose **Use Lite settings for this device** after loading your own data. This selects character tokens, CPU, Eco pacing, eight tokens of context, a single 16-wide block and batch one. Quick, Balanced and Longer context are still available. **Use sample** applies its own tested settings.
+- **Look up a fact** — open [Document Q&A](https://hassanraza-ai.github.io/your_own_AI/#documents) and choose **Try an example**. The answer quotes a sentence from the Garden guide and cites its passage. Paste or upload your own documents. Optional generation needs a decoder whose vocabulary and context fit the question and evidence. Always check its wording.
+- **Sort messages** — try the [Classifier](https://hassanraza-ai.github.io/your_own_AI/#classification). Train on one `Label | example` per line, review the held-out mistakes, then export the classifier JSON. Both document search and classification work without loading a language model.
+- **Adapt a pretrained model** — open **Transfer learning → Load routing exercise**. Generate once with `fee=`, select **Fine-tune loaded model**, then generate again. The expected route changes from A to C. Save your work first. This exercise replaces the editor and active model.
 
 ## First experiment
 
@@ -11,7 +18,7 @@ Train a small language model on your own writing in a browser. Watch it learn, i
 3. Train and compare the starting continuation with the best validation checkpoint. Try a prompt, inspect a layer or use the conversation playground. Small models often repeat or invent text.
 4. Download a model JSON or save a named copy in the library. Save datasets separately. Models can memorize training data. Avoid sensitive material and keep backups.
 
-The demo repeats two lines 24 times. Training and validation both see the same pattern, so a successful run demonstrates memorization. **Samples and cleanup → Original river story · harder** preserves the earlier 882-character example. Its varied prose can produce broken words and loops. Try a longer corpus with repeated, consistent patterns for your own experiments. The model begins with random weights and has no pretrained language knowledge.
+The demo repeats two lines 24 times. Training and validation both see the same pattern, so a successful run demonstrates memorization. **Samples and cleanup → Original river story · harder** preserves the earlier 882-character example. Its varied prose can produce broken words and loops. Try a longer corpus with repeated, consistent patterns for your own experiments. A fresh model begins with random weights and has no pretrained language knowledge.
 
 The color tutorial and gallery remain available for a guided run or a ready-made model. To exercise the full CPU demo in the test suite, run `YOAI_SAMPLE=1 node --test tests/workspace.cjs` on a POSIX shell.
 
@@ -22,10 +29,16 @@ Open [Library → Trained examples](https://hassanraza-ai.github.io/your_own_AI/
 ## Continue learning
 
 - **Resume latest** restores optimizer, weights and random state using the same text. Recovery is enabled by default on secure origins and uses one replaceable slot. Clear it on shared devices.
-- **Fine-tune** starts a new optimizer on a loaded studio model. Its vocabulary and architecture stay fixed. New symbols require fresh training.
-- **Start training** creates new weights. Try causal mean as a comparison with learned attention. Optional BPE merges frequent pairs. Context reaches 128 tokens, width 96 and depth four blocks. Lower batch size if memory is tight.
+- **Fine-tune loaded model** starts a new optimizer on a native Studio checkpoint. Update all weights, only the last block and output, or only the output and final normalization. Its vocabulary and architecture stay fixed. New symbols require fresh training.
+- **Start training** creates new weights. Try causal mean as a comparison with learned attention. Optional BPE merges frequent pairs. For larger UTF-8 files, use **Stream a larger UTF-8 file** in character mode up to 512 MiB. Reselect the identical file to resume.
 
-## Explore Studio 3.0
+## Experimental capacity
+
+**Scale** targets roughly 1.2 million parameters with a small alphabet. **Long window** starts at 512 tokens. Customize up to 2,048 tokens, 256 width, 12 blocks and 8,192 learned tokens. The worker rejects combinations above 10 million parameters or a 256 MiB estimated training working set. Actual memory peaks can be higher. Benchmark first. Avoid large archives on devices with little free storage.
+
+The CPU checks include a 1,185,792-parameter training and reload test. The larger limit controls allocations and says little about text quality. Expect useful results on repeated patterns and narrow tasks. Fluent prose and factual answers require much more than increasing the parameter count.
+
+## Training controls
 
 Choose **Advanced** to open the builder and saved presets. Try one change at a time. **Benchmark** runs five disposable updates with the selected configuration. The preview estimates parameters and memory before training. Actual training measurements appear in **Live monitor**.
 

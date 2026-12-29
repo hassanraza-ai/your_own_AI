@@ -270,7 +270,7 @@ class Transformer {
   }
 }
 
-function restore(bundle) {
+function restore(bundle,batchSize=1) {
   const modern=[STUDIO_FORMAT,PREVIOUS_FORMAT].includes(bundle?.format);
   const merges = modern || bundle?.format===SUBWORD_FORMAT ? bundle.merges : [];
   if (![FORMAT,SUBWORD_FORMAT,PREVIOUS_FORMAT,STUDIO_FORMAT].includes(bundle?.format) || !Array.isArray(merges) || merges.length>(modern?512:32) || (!modern && bundle.config?.expansion !== CONFIG.expansion)
@@ -293,7 +293,7 @@ function restore(bundle) {
       throw Error("Unsupported architecture.");
     config.kind="mean";
   }
-  checkBudget(config,bundle.vocab.length);
+  checkBudget(config,bundle.vocab.length,batchSize);
   const model=new Transformer(bundle.vocab,bundle.weights,Math.random,config);
   model.merges=merges;
   return model;

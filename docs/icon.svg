@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="112" fill="#214733"/>
+<g fill="#c5eea3"><path id="leaf" d="M104 240v-60q0-76 76-76h60v60q0 76-76 76Z"/>
+<use href="#leaf" x="168"/><use href="#leaf" y="168"/><use href="#leaf" x="168" y="168"/></g></svg>

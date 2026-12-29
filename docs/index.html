@@ -111,6 +111,28 @@
 <button id="taskDataset" class="link">Load training text</button></div>
 <p class="hint">Runs locally with temperature zero and stops at a newline. Try other prompts under Try your model, or download the weights there.</p>
 </div>
+<div class="builtins" id="query10m">
+<p class="eyebrow">Optional model · 10,000,000 parameters</p><h3>Query 10M</h3>
+<p class="hint">Turn short English requests into SQL. Trained on synthetic examples for nine tables. SQL is displayed as text. Review it before use.</p>
+<label for="queryExamples">Held-out examples</label>
+<select id="queryExamples">
+<option>list name from games with price below 40:</option>
+<option>find id from books by highest score limit 10:</option>
+<option>show count from films with score equal to 60:</option>
+<option>list all from cars by lowest id limit 3:</option>
+<option>list stock from tools with price equal to 80:</option>
+</select>
+<label for="queryInput">Edit the request</label>
+<textarea id="queryInput" rows="2" maxlength="160" spellcheck="false">list name from games with price below 40:</textarea>
+<details><summary>What can I ask?</summary>
+<p class="hint">Begin with show, list or find. Select name, id, price, score, stock or all from books, games, films, toys, cars, tools, flowers, shirts or bikes.</p>
+<p class="hint">Filter a numeric column using above, below, equal to, over, under or equals and a two-digit number (10–99). Filtered queries also support count. For rankings use by highest or by lowest with a numeric column and limit 1, 3, 5 or 10.</p>
+<p class="hint">These phrases follow a fixed pattern. Other wording can produce incorrect SQL. Check the table, requested column and comparison closely.</p></details>
+<div class="controls"><button class="primary" id="queryRun">Load &amp; run Query 10M</button><button class="link" id="queryCancel" hidden>Cancel download</button></div>
+<pre id="queryOutput" hidden aria-live="polite"></pre>
+<p class="hint" id="queryState" role="status">13.4 MB download on demand · about 40 MB of raw weights. Use the smaller examples above on low-memory devices.</p>
+<p class="hint"><a href="#playground">View full output or download the loaded model</a></p>
+</div>
 <h3>My saved items</h3>
 <p class="hint">Saved data is available to this browser profile and can be cleared by the browser. Download important work. Avoid shared devices.</p>
 <label for="recordName">Name</label><input id="recordName" type="text" maxlength="64" placeholder="River study">

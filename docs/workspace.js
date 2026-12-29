@@ -156,3 +156,27 @@ if (typeof workerURL==="undefined" && "serviceWorker" in navigator && !document.
     el("offline").textContent="Offline studio ready · Use your browser’s install menu where supported.";
   }).catch(()=>{el("offline").textContent="Offline caching unavailable. Use the standalone build.";});
 }
+
+// Built-ins are immutable assets. They remain usable when IndexedDB is blocked.
+function selectedTask() {
+  return taskModels[Number(el("taskModel").value)];
+}
+function showTask() {
+  const task=selectedTask();
+  const parameters=Object.values(task.bundle.weights).reduce((n,row)=>n+row.length,0);
+  el("taskDescription").textContent=task.description+" "+parameters.toLocaleString()+" parameters · step "+task.bundle.training.bestStep+".";
+  el("taskPrompt").replaceChildren(...task.prompts.map(p=>new Option(p,p)));
+}
+taskModels.forEach((task,index)=>el("taskModel").add(new Option(task.title,index)));
+el("taskModel").onchange=showTask;
+showTask();
+el("runTask").onclick=()=>{
+  if (busy || (model && !confirm("Replace the active model and generation settings? Save your current model first if needed."))) return;
+  const task=selectedTask();
+  start({type:"load",json:JSON.stringify(task.bundle),examplePrompt:el("taskPrompt").value});
+};
+el("taskDataset").onclick=()=>{
+  const task=selectedTask();
+  replaceCorpus((task.lines.join("\n")+"\n").repeat(task.repeats));
+  el("dataset").scrollIntoView({block:"start"});
+};

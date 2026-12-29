@@ -167,12 +167,14 @@ class Transformer {
     return Object.fromEntries(Object.entries(this.weights).map(([k,v]) => [k,Array.from(v.dataSync())]));
   }
 
-  loss(data, offsets) {
+  loss(data, offsets, evaluate=false) {
     const t = this.config.context;
     const read = delta => tf.tensor2d(Int32Array.from({length:offsets.length*t},
       (_,i) => data[offsets[Math.floor(i/t)] + i%t + delta]),[offsets.length,t],"int32");
     const logits = this.forward(read(0)).reshape([-1,this.size]);
-    return tf.losses.softmaxCrossEntropy(tf.oneHot(read(1).flatten(),this.size),logits);
+    const targets=read(1).flatten();
+    const loss=tf.losses.softmaxCrossEntropy(tf.oneHot(targets,this.size),logits);
+    return evaluate ? tf.stack([loss,logits.argMax(1).equal(targets).toFloat().mean()]) : loss;
   }
 
   dispose() { Object.values(this.weights).forEach(v => v.dispose()); }

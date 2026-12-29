@@ -22,15 +22,16 @@ function resources(model) {
 }
 
 async function weightsOf(model) {
+  const packed=resources(model).parameters>=1000000;
   return Object.fromEntries(await Promise.all(Object.entries(model.weights)
-    .map(async ([name,t])=>[name,Array.from(await t.data())])));
+    .map(async ([name,t])=>[name,packed?packFloats(await t.data()):Array.from(await t.data())])));
 }
 
 async function captureSlots(optimizer) {
   const entries=await optimizer.getWeights();
   try {
     return await Promise.all(entries.map(async ({name,tensor})=>({
-      name, values:Array.from(await tensor.data())
+      name, values:tensor.size>32768 ? new Float32Array(await tensor.data()) : Array.from(await tensor.data())
     })));
   } finally { entries[0].tensor.dispose(); }
 }
@@ -40,7 +41,7 @@ async function restoreSlots(optimizer,slots,model,step,kind) {
   const shapes=kind===2 ? [[]] : [[],...vars.map(t=>t.shape),...vars.map(t=>t.shape)];
   if (!Array.isArray(slots) || slots.length!==shapes.length || slots[0]?.values?.[0]!==step ||
       !shapes.every((shape,i)=>typeof slots[i]?.name==="string" &&
-      Array.isArray(slots[i].values) && slots[i].values.length===shape.reduce((x,y)=>x*y,1)
+      (Array.isArray(slots[i].values)||slots[i].values instanceof Float32Array) && slots[i].values.length===shape.reduce((x,y)=>x*y,1)
       && slots[i].values.every(Number.isFinite))) throw Error("Invalid optimizer checkpoint.");
   const entries=slots.map(({name,values},i)=>({name,tensor:tf.tensor(values,shapes[i],i?"float32":"int32")}));
   try { await optimizer.setWeights(entries); }
@@ -118,14 +119,22 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
   Object.assign(config,checkedValues(DESIGN_KEYS,{...defaultsFor(DESIGN_KEYS),...config}));
   Object.assign(options,config);
   const data=prepare(text,validationPercent,context,mode,prior,options.merges);
-  if (batchSize*context*(data.vocab.length+layers*(width*(6+config.expansion)+context*config.heads))>4000000)
-    throw Error("Reduce batch size or context to fit the training memory budget.");
+  checkBudget(config,data.vocab.length,batchSize);
   const rng=randomSource(recovery?.random ?? seed);
   const model=prior || new Transformer(data.vocab,null,rng,config);
   model.merges=data.merges;
   const optimizer=[tf.train.adam,tf.train.adam,tf.train.sgd,tf.train.rmsprop][options.optimizer](options.learningRate);
   const offsets=Array.from({length:8},(_,i)=>Math.floor(i*(data.valid.length-context-1)/7));
-  const validate=()=>numbers(tf.tidy(()=>model.loss(data.valid,offsets,true)));
+  const validate=async()=>{
+    // Large logits and quadratic masks can dwarf training memory during validation.
+    const chunk=checkBudget(config,data.vocab.length,1).trainingBytes>12*1048576 || context>=256 ? 1 : 8;
+    let loss=0,accuracy=0;
+    for (let i=0;i<8;i+=chunk) {
+      const [l,a]=await numbers(tf.tidy(()=>model.loss(data.valid,offsets.slice(i,i+chunk),true)));
+      loss+=l*chunk/8; accuracy+=a*chunk/8;
+    }
+    return [loss,accuracy];
+  };
   const bundle={format:STUDIO_FORMAT,config,vocab:data.vocab,merges:data.merges};
   const work=batchSize*context*options.accumulation;
   const start=recovery?.step || 0;

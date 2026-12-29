@@ -43,7 +43,7 @@ function updatePlan() {
   el("planTitle").textContent = match ? PRESETS[match].name : "Custom setup";
   el("planSteps").textContent = el("steps").value || "—";
   el("planLayers").textContent = values.layers + " / " + values.heads;
-  el("planContext").textContent = values.context + " characters";
+  el("planContext").textContent = values.context + " tokens";
   el("planSplit").textContent = el("validationPercent").value ? values.validationPercent + "%" : "—";
 }
 function initSettings() {
@@ -116,7 +116,18 @@ function start(data) {
   worker.onerror = event => failure(event.message || "The training worker could not start.");
   worker.onmessage = ({data:m}) => {
     if (m.type === "error") return failure(m.message);
+    if (m.type==="warning") notice(m.message);
+    if (m.type==="fallback") {points=[]; notice("WebGPU unavailable. Using CPU.");}
+    if (m.type==="checkpoint") {
+      localRecord("put","latest",m.state).then(()=>{
+        el("recoveryInfo").textContent="Saved step "+m.state.step+". Resume with the original text.";
+      }).catch(()=>notice("Recovery failed. Download the model when training finishes."));
+    }
     if (m.type === "progress") {
+      if (m.backend) {
+        el("runtime").textContent=m.backend.toUpperCase()+" · "+m.unknown+" unknown training tokens";
+        if (m.unknown) notice("Some training tokens are outside the model vocabulary.");
+      }
       el("status").textContent="Training";
       el("progressText").textContent=m.step+" / "+m.steps+" steps";
       el("bar").value=100*m.step/m.steps;
@@ -130,7 +141,7 @@ function start(data) {
       el("status").textContent=data.type==="load" ? "Imported model ready" : "Model ready";
       const meta=model.training;
       const {context,layers,heads,width}=model.config;
-      el("activeSpec").textContent="Loaded model · " + context + "-character context · width " + width + " · " + layers + " blocks · " + heads + " heads";
+      el("activeSpec").textContent="Loaded model · " + context + "-token context · width " + width + " · " + layers + " blocks · " + heads + " heads";
       el("activeSpec").hidden=false;
       if (Number.isInteger(meta?.bestStep) && Number.isFinite(meta?.validationLoss)) {
         el("progressText").textContent="Checkpoint · step "+meta.bestStep;
@@ -154,7 +165,7 @@ function count() { el("chars").textContent=Array.from(el("corpus").value).length
 async function readText(file) {
   if (!file || busy) return;
   try {
-    if (file.size > 2097152) throw Error("Choose a text file under 2 MiB.");
+    if (file.size > 8388608) throw Error("Choose a text file under 8 MiB.");
     const text = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
     if (text.includes("\0")) throw Error("Choose a plain text file.");
     if (!busy) {el("corpus").value=text; count();}
@@ -169,14 +180,30 @@ el("example").onclick=() => { el("corpus").value=sample; count(); };
 el("train").onclick=() => {
   if (Array.from(el("corpus").value).length < 512) return notice("Add at least 512 characters or choose Use sample.");
   const settings = validatedControls(TRAIN_KEYS);
-  if (settings) start({type:"train",text:el("corpus").value,settings});
+  if (settings) start(trainingRequest(settings));
+};
+function trainingRequest(settings) {
+  return {type:"train",text:el("corpus").value,settings,mode:el("tokenizer").value,
+    gpu:el("backend").value==="gpu",save:el("autosave").checked};
+}
+el("resume").onclick=async ()=>{
+  try {
+    const recovery=await localRecord("get","latest");
+    if (!recovery) return notice("No recovery checkpoint on this device.");
+    start({...trainingRequest(recovery.options),recovery});
+  } catch {notice("Cannot read recovery storage.");}
+};
+el("forget").onclick=async ()=>{
+  if (!confirm("Delete the latest training checkpoint?")) return;
+  try {await localRecord("delete","latest"); el("recoveryInfo").textContent="Recovery cleared.";}
+  catch {notice("Cannot clear recovery storage.");}
 };
 el("cancel").onclick=() => {cleanJob(); el("status").textContent=model ? "Canceled · previous model ready" : "Canceled";};
 el("open").onclick=() => el("modelFile").click();
 el("modelFile").onchange=async e => {
   const file=e.target.files[0]; e.target.value="";
   if (!file) return;
-  if (file.size > 8*1024*1024) return notice("Choose a model JSON under 8 MiB.");
+  if (file.size > 32*1024*1024) return notice("Choose a model JSON under 32 MiB.");
   try {start({type:"load",json:await file.text()});} catch (err) {notice(err.message);}
 };
 el("generate").onclick=() => {

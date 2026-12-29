@@ -1,11 +1,18 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f2"><title>Your Own AI · Training studio</title>
-<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="workspace.js" defer></script><script defer src="./analytics-consent.js"></script></head>
-<body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span class="local"><b></b> Local runtime</span></nav></div></header>
-<main class="shell"><div class="mast"><div><p class="eyebrow">Language model workspace</p><h1>Training studio<span>.</span></h1>
-<p class="intro">Train a small transformer on your text, then try it and take the model with you.</p></div>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css"><script src="settings.js" defer></script><script src="storage.js" defer></script><script src="app.js" defer></script><script src="gallery.js" defer></script><script src="workspace.js" defer></script><script defer src="./analytics-consent.js"></script></head>
+<body><header><div class="shell top"><a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Your Own AI</a><nav aria-label="Studio navigation"><a href="wiki.html" target="_blank" rel="noopener">Studio wiki ↗</a><span id="localBadge" class="local"><b></b> Local runtime</span></nav></div></header>
+<main class="shell"><div class="mast"><div><p class="eyebrow">Your Own AI / Training studio</p><h1>Train on your words<span>.</span></h1>
+<p class="intro">Build a small language model in your browser. Watch it learn, inspect a prediction and keep the weights.</p></div>
 <button id="open" class="secondary">Import model ↗</button><input id="modelFile" hidden type="file" accept=".json,application/json"></div>
+<div class="launch"><div><p class="eyebrow">First experiment</p><h2>Teach a pattern</h2>
+<p id="lesson" role="status">Start with three colors and a small transformer. Follow the steps to see which word comes next.</p>
+<button class="primary" id="guide">Start tutorial →</button></div>
+<div><p class="eyebrow">Community gallery</p><h2>Try a trained model</h2>
+<p>Two studio examples trained on repeating sequences. Load one to inspect its predictions or fine-tune it.</p>
+<div class="controls"><button class="secondary" id="colors">Colors · Transformer</button><button class="secondary" id="sky">Night sky · Causal mean</button></div></div></div>
 <div class="workspace"><div class="column">
 <section><div class="cardhead"><div><p class="eyebrow">Dataset</p><h2>Training text</h2></div><button id="example" class="link">Use sample</button></div>
 <label id="drop" class="drop" for="file"><span class="uploadIcon" aria-hidden="true">↑</span><strong>Choose a text file</strong><small>or drop it here · UTF-8 .txt · up to 8 MiB</small></label><input id="file" class="fileinput" type="file" accept="text/plain,.txt">
@@ -57,4 +64,4 @@
 <label for="records">Saved items</label><select id="records"></select>
 <div class="controls"><button class="secondary" id="loadItem">Load</button><button class="link" id="exportItem">Download</button><button class="link" id="removeItem">Delete</button></div>
 <p role="status" class="hint" id="libraryStatus"></p></section></aside></div>
-<p id="notice" role="alert" hidden></p></main><footer class="shell"><privacy-settings></privacy-settings></footer></body></html>
+<p id="notice" role="alert" hidden></p></main><footer class="shell"><span id="offline"></span> <privacy-settings></privacy-settings></footer></body></html>

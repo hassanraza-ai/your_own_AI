@@ -1,5 +1,5 @@
 const prefix="your-own-ai-studio-";
-const version=prefix+"v3.0.2";
+const version=prefix+"v4.0.0-scale";
 const shell=["./","index.html","wiki.html","style.css","icon.svg","manifest.webmanifest",
   "studio.js","monitor.js","app.js","workspace.js","storage.js","settings.js","gallery.js","worker.js","engine.js","vendor/tf.min.js"];
 const allowed=new Set(shell.map(path=>new URL(path,self.registration.scope).href));

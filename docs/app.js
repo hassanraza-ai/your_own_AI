@@ -112,7 +112,7 @@ function notice(message) {
 function controls() {
   el("streamFile").disabled=el("clearStream").disabled=busy;
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
-  for (const id of ["loadItem","runTask","taskDataset","taskModel","taskPrompt","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
+  for (const id of ["loadItem","runTask","taskDataset","taskModel","taskPrompt","routing","tuning","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
   el("head").disabled=busy || model?.config.kind==="mean";
   el("tune").disabled=el("saveModel").disabled=!model || busy;
   el("send").disabled=!modelWorker || busy;
@@ -186,7 +186,8 @@ function start(data) {
     if (m.type === "progress") {
       if (m.backend) {
         el("runtime").textContent=m.backend.toUpperCase()+" · "+m.unknown+" unknown training tokens";
-        if (m.unknown) notice("Some training tokens are outside the model vocabulary.");
+        el("runtime").textContent+=" · "+m.trainable.toLocaleString()+" / "+m.parameters.toLocaleString()+" trainable";
+        if (m.unknown) notice((100*m.unknown/m.totalTokens).toFixed(1)+"% unknown training tokens. Start a new model to learn new symbols.");
       }
       if (m.elapsed>0) {
         const rate=m.updates*1000/m.elapsed;

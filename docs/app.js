@@ -118,6 +118,7 @@ function failure(message) {
 function start(data) {
   if (busy) return;
   const worker = new Worker("worker.js");
+  globalThis.studioMeter?.reset();
   job = worker; busy = true; controls();
   el("notice").hidden=true;
   el("status").textContent=data.type === "load" ? "Reading model…" : "Preparing dataset…";
@@ -126,6 +127,7 @@ function start(data) {
   el("loss").textContent=el("val").textContent="—";
   worker.onerror = event => failure(event.message || "The training worker could not start.");
   worker.onmessage = ({data:m}) => {
+    globalThis.studioMeter?.update(m,data);
     if (m.type === "error") return failure(m.message);
     if (m.type==="warning") notice(m.message);
     if (m.type==="fallback") {points=[]; notice("WebGPU unavailable. Using CPU.");}
@@ -148,7 +150,7 @@ function start(data) {
       el("bar").value=100*m.step/m.steps;
       if (m.train !== undefined) el("loss").textContent=m.train.toFixed(3);
       el("val").textContent=m.valid.toFixed(3);
-      points.push({step:m.step,valid:m.valid}); draw();
+      points.push(m); draw();
     }
     if (m.type === "model") {
       modelWorker?.terminate();

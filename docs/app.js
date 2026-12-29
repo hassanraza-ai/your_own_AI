@@ -25,7 +25,10 @@ function addFields(container, keys) {
       field.step = definition.decimal ? "any" : "1";
     }
     field.value = definition.default;
-    group.append(label,field);
+    const hint=document.createElement("small");
+    hint.id=key+"Hint"; hint.textContent=fieldTips[key];
+    field.setAttribute("aria-describedby",hint.id);
+    group.append(label,field,hint);
     el(container).append(group);
   }
 }
@@ -79,6 +82,7 @@ function notice(message) {
 }
 function controls() {
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
+  el("inspect").disabled=!modelWorker || busy;
   el("generate").disabled = !modelWorker || busy;
   el("download").disabled = !model;
   el("cancel").hidden = !job;
@@ -111,6 +115,7 @@ function start(data) {
   job = worker; busy = true; controls();
   el("notice").hidden=true;
   el("status").textContent=data.type === "load" ? "Reading model…" : "Preparing dataset…";
+  el("eta").textContent=""; el("runtime").textContent="";
   points=[]; draw(); el("bar").value=0; el("progressText").textContent="0 steps";
   el("loss").textContent=el("val").textContent="—";
   worker.onerror = event => failure(event.message || "The training worker could not start.");
@@ -128,6 +133,10 @@ function start(data) {
         el("runtime").textContent=m.backend.toUpperCase()+" · "+m.unknown+" unknown training tokens";
         if (m.unknown) notice("Some training tokens are outside the model vocabulary.");
       }
+      if (m.elapsed>0) {
+        const rate=m.updates*1000/m.elapsed;
+        el("eta").textContent=Math.round(m.elapsed/1000)+"s elapsed · "+rate.toFixed(1)+" steps/s · ~"+Math.ceil((m.steps-m.step)/rate)+"s left";
+      }
       el("status").textContent="Training";
       el("progressText").textContent=m.step+" / "+m.steps+" steps";
       el("bar").value=100*m.step/m.steps;
@@ -139,6 +148,13 @@ function start(data) {
       modelWorker?.terminate();
       modelWorker=worker; model=m.bundle; job=undefined; busy=false; controls();
       el("status").textContent=data.type==="load" ? "Imported model ready" : "Model ready";
+      buildNetwork();
+      el("compare").hidden=!m.comparison;
+      if (m.comparison) {
+        el("compared").textContent="16 greedy tokens from "+JSON.stringify(m.comparison.prompt)+" · best step "+model.training.bestStep;
+        el("before").textContent=m.comparison.before;
+        el("after").textContent=m.comparison.after;
+      }
       const meta=model.training;
       const {context,layers,heads,width}=model.config;
       el("activeSpec").textContent="Loaded model · " + context + "-token context · width " + width + " · " + layers + " blocks · " + heads + " heads";
@@ -154,6 +170,7 @@ function start(data) {
         notice("Generation stopped. Download and import the model to restart it.");
       };
     }
+    if (m.type==="inspection") {busy=false;controls();showInspection(m);}
     if (m.type === "generated") {
       busy=false; controls(); el("output").textContent=m.text; el("output").hidden=false;
       el("status").textContent="Model ready";
@@ -219,4 +236,68 @@ el("download").onclick=() => {
   const a=document.createElement("a"); a.href=url; a.download="your-own-ai.model.json"; a.click();
   setTimeout(() => URL.revokeObjectURL(url),60000);
 };
+const fieldTips={
+  steps:"Number of weight updates.", batchSize:"Windows averaged per update.", learningRate:"How far Adam moves weights.",
+  validationPercent:"Final portion reserved for evaluation.",seed:"Repeat initialization and batch choices.",
+  context:"Maximum visible tokens.",width:"Features per token.",layers:"Successive processing stages.",
+  heads:"Parallel attention patterns.",temperature:"Zero picks the most likely token. Higher adds variety.",
+  topK:"Keep only the K likeliest tokens. Zero keeps all.",count:"Length of the continuation."
+};
+let selectedLayer=0;
+function buildNetwork() {
+  selectedLayer=0;
+  el("lens").hidden=false; el("inspection").hidden=true;
+  const {layers,heads,width}=model.config;
+  const flow=el("network");
+  flow.replaceChildren("Tokens → "+width+" features → ");
+  for (let i=0;i<layers;i++) {
+    const button=document.createElement("button");
+    button.textContent="Block "+(i+1);
+    button.setAttribute("aria-pressed",String(i===0));
+    button.onclick=()=>{
+      if (busy) return;
+      selectedLayer=i;
+      for (const b of flow.children) b.setAttribute("aria-pressed",String(b===button));
+      inspectPrompt();
+    };
+    flow.append(button);
+  }
+  flow.append(" → "+model.vocab.length+" outputs");
+  el("head").replaceChildren();
+  for (let i=0;i<heads;i++) el("head").add(new Option(i+1,i));
+}
+function inspectPrompt() {
+  if (busy || !modelWorker) return;
+  if (!el("prompt").value) return notice("Enter a prompt first.");
+  busy=true; controls();
+  modelWorker.postMessage({type:"inspect",prompt:el("prompt").value,layer:selectedLayer,head:Number(el("head").value)});
+}
+el("inspect").onclick=el("head").onchange=inspectPrompt;
+el("prompt").oninput=()=>{el("inspection").hidden=true;};
+function showInspection({view,top}) {
+  el("inspection").hidden=false;
+  el("odds").replaceChildren();
+  for (const {token,p} of top) {
+    const row=document.createElement("div"),meter=document.createElement("meter");
+    meter.value=p; meter.setAttribute("aria-label",token);
+    row.append(meter," "+JSON.stringify(token)+" · "+(100*p).toFixed(2)+"%");
+    el("odds").append(row);
+  }
+  el("attention").hidden=!view.matrix;
+  const table=el("heat"); table.replaceChildren();
+  if (!view.matrix) return;
+  const header=table.insertRow();
+  for (const token of ["↓ / →",...view.labels]) {
+    const th=document.createElement("th"); th.textContent=JSON.stringify(token); header.append(th);
+  }
+  view.matrix.forEach((values,i)=>{
+    const row=table.insertRow(), th=document.createElement("th");
+    th.textContent=JSON.stringify(view.labels[i]); row.append(th);
+    values.forEach((p,j)=>{
+      const cell=row.insertCell(); cell.textContent=j>i?"—":(100*p).toFixed(1)+"%";
+      cell.style.backgroundColor="rgba(24,79,58,"+Math.sqrt(p)+")";
+      if (p>.3) cell.style.color="white";
+    });
+  });
+}
 initSettings(); draw(); controls();

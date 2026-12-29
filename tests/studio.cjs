@@ -39,6 +39,10 @@ test("gallery, failed import, generation and the guided training protocol",async
     await send({type:"load",json:"{}"},"error");
     const response=await send({type:"generate",prompt:"red ",settings:{temperature:0,topK:0,count:8}},"generated");
     assert.equal(response.text.length,12);
+    const token=messages.at(-2);
+    assert.equal(token.type,"token");
+    assert.equal(token.text,response.text);
+    assert(token.probability>0 && token.probability<=1);
   }
   const result=await send({type:"train",text:"red blue green\nblue green red\ngreen red blue\n".repeat(60),
     settings:{...examples.presetValues("quick"),steps:10}},"model");

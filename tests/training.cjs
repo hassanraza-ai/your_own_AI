@@ -41,3 +41,12 @@ test("BPE preserves Unicode, excludes holdout and rejects invalid merge IDs",asy
   bundle.merges[0][0]=9999;
   assert.throws(()=>api.restore(bundle),/JSON/);
 });
+
+test("inspection is causal, normalized and read-only",async()=>{
+  const m=api.restore(await api.train({text,settings:{...settings,steps:10}}));
+  const before=m.snapshot(),view=m.inspect("abc");
+  assert.equal(view.matrix[0][2],0);
+  assert(Math.abs(view.probabilities.reduce((a,b)=>a+b)-1)<1e-5);
+  assert.deepEqual(before,m.snapshot());
+  m.dispose();
+});

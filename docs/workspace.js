@@ -18,7 +18,7 @@ el("send").onclick=()=>{
 
 el("tune").onclick=()=>{
   const settings=validatedControls(TRAIN_KEYS);
-  if (settings && model) start({...trainingRequest(settings),source:model});
+  if (settings && model) start({...trainingRequest(settings),source:model,tuning:el("tuning").value || "full"});
 };
 el("kind").onchange=()=>{
   el("heads").disabled=el("kind").value==="mean";
@@ -179,4 +179,22 @@ el("taskDataset").onclick=()=>{
   const task=selectedTask();
   replaceCorpus((task.lines.join("\n")+"\n").repeat(task.repeats));
   el("dataset").scrollIntoView({block:"start"});
+};
+
+el("routing").onclick=()=>{
+  if (busy) return;
+  if ((model || el("corpus").value || streamFile) && !confirm("Replace the active model, text and settings with the transfer exercise? Save important work first.")) return;
+  el("preset").value="quick";el("preset").onchange();
+  const overrides={steps:80,context:8,learningRate:0.02,schedule:2,workload:2};
+  for (const [key,value] of Object.entries(overrides)) el(key).value=value;
+  el("kind").value="attention";el("kind").onchange();
+  el("tokenizer").value="char";el("backend").value="cpu";
+  el("tuning").value="head";
+  el("corpus").value="fee=C\ncard=C\nlogin=A\nreset=A\nbox=B\nship=B\n".repeat(36);
+  count();updatePlan();
+  el("prompt").value="fee=";
+  for (const key of GENERATION_KEYS) el(key).value=FIELDS[key].default;
+  el("temperature").value=0;el("count").value=1;el("stopStrings").value="";
+  el("routeNote").textContent="Try Generate first. You should see fee=A. Select Fine-tune loaded model, then Generate again. The new target is fee=C. Try login= or box= too.";
+  start({type:"load",json:JSON.stringify(routingBase)});
 };

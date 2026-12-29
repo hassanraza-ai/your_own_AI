@@ -47,6 +47,7 @@ function previewCost(values) {
   flow.textContent=(subwords?"BPE":"Characters")+" → "+values.width+" features → "+values.layers+" × "+
     (mean?"mean":values.heads+" heads")+" → "+values.width*values.expansion+" hidden → "+vocab+" outputs";
   if (!Number.isFinite(vocab)) {preview.textContent="Check the BPE budget.";return;}
+  if (typeof streamFile!=="undefined" && streamFile) {preview.textContent="The worker checks stream vocabulary and cost before training.";return;}
   if (!baseVocabulary) {preview.textContent="Add training text to estimate the cost.";return;}
   if (baseVocabulary>VOCAB_LIMIT) {preview.textContent="Too many symbols. Limit the training vocabulary to 8,192.";return;}
   try {checkBudget({...values,kind:mean?"mean":"attention"},vocab,values.batchSize);}
@@ -109,6 +110,7 @@ function notice(message) {
   noticeTimer = setTimeout(() => { el("notice").hidden = true; },10000);
 }
 function controls() {
+  el("streamFile").disabled=el("clearStream").disabled=busy;
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
   for (const id of ["loadItem","runTask","taskDataset","taskModel","taskPrompt","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
   el("head").disabled=busy || model?.config.kind==="mean";
@@ -166,6 +168,7 @@ function start(data) {
   worker.onerror = event => failure(event.message || "The training worker could not start.");
   worker.onmessage = ({data:m}) => {
     globalThis.studioMeter?.update(m,data);
+    if (m.type==="scan") el("status").textContent="Scanning file · "+Math.round(m.fraction*100)+"%";
     if (m.type === "error") return failure(m.message);
     if (m.type==="paused" || m.type==="continued") {
       const paused=m.type==="paused";
@@ -258,8 +261,24 @@ function start(data) {
   };
   worker.postMessage(data);
 }
+let streamFile=null;
+function clearStream() {
+  streamFile=null;el("streamFile").value="";el("streamState").hidden=true;
+  el("corpus").readOnly=false;
+}
+el("streamFile").onchange=()=>{
+  const file=el("streamFile").files[0];
+  if (!file) return clearStream();
+  if (file.size>512*1048576) {clearStream();return notice("Choose a file no larger than 512 MiB.");}
+  streamFile=file;el("tokenizer").value="char";el("corpus").readOnly=true;
+  el("streamState").hidden=false;
+  el("streamState").textContent="Training from "+file.name+" · "+(file.size/1048576).toFixed(2)+" MiB. Editing text or loading a sample switches back to the editor.";
+  el("modelCost").textContent="Exact stream vocabulary is checked by the worker before training.";
+};
+el("clearStream").onclick=()=>{clearStream();updatePlan();};
 let previousText=null;
 function count(allowUndo=false) {
+  if (streamFile) clearStream();
   if (allowUndo!==true) previousText=null;
   el("undo").disabled=previousText===null || busy;
   const text=el("corpus").value;
@@ -289,12 +308,12 @@ el("drop").ondrop = e => {e.preventDefault(); el("drop").classList.remove("activ
 el("corpus").oninput=count;
 el("tokenizer").onchange=updatePlan;
 el("train").onclick=() => {
-  if (el("corpus").value.length < 512) return notice("Add at least 512 characters or choose Use sample.");
+  if (!streamFile && el("corpus").value.length < 512) return notice("Add at least 512 characters or choose Use sample.");
   const settings = validatedControls(TRAIN_KEYS);
   if (settings) start(trainingRequest(settings));
 };
 function trainingRequest(settings) {
-  return {type:"train",text:el("corpus").value,settings,kind:el("kind").value,mode:el("tokenizer").value,
+  return {type:"train",file:streamFile,text:streamFile?"":el("corpus").value,settings,kind:el("kind").value,mode:el("tokenizer").value,
     gpu:el("backend").value==="gpu",save:el("autosave").checked};
 }
 el("resume").onclick=async ()=>{

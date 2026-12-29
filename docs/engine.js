@@ -77,6 +77,41 @@ function prepare(text, validationPercent = FIELDS.validationPercent.default, con
   return {vocab,merges,train,valid};
 }
 
+function sampleToken(logits,window,rng,temperature,topK,{topP=1,repetition=1,presence=0,frequency=0}) {
+  const counts=new Map();
+  for (const id of window) counts.set(id-1,(counts.get(id-1)||0)+1);
+  const scores=Array.from(logits,(value,i)=>{
+    const count=counts.get(i);
+    if (!count) return value;
+    return (value<0?value*repetition:value/repetition)-presence-frequency*count;
+  });
+  const ranked=Array.from(scores.keys()).sort((a,b)=>scores[b]-scores[a]);
+  const best=ranked[0];
+  if (!temperature) return {id:best,chance:1};
+  const candidates=ranked.slice(0,topK || ranked.length);
+  const p=candidates.map(i=>Math.exp((scores[i]-scores[best])/temperature));
+  const threshold=topP*p.reduce((a,b)=>a+b,0);
+  let mass=0,n=0;
+  do {mass+=p[n++];} while (n<p.length && mass<threshold);
+  let draw=rng()*mass;
+  for(let i=0;i<n;i++) {
+    draw-=p[i];
+    if (draw<0 || i===n-1) return {id:candidates[i],chance:p[i]/mass};
+  }
+}
+
+function stopBoundary(text,stops,final) {
+  let cut=text.length,done=false;
+  for (const stop of stops) {
+    const i=text.indexOf(stop);
+    if (i>=0) {cut=Math.min(cut,i);done=true;}
+  }
+  if (!done && !final) for (const stop of stops) {
+    for(let i=1;i<stop.length;i++) if (text.endsWith(stop.slice(0,i))) cut=Math.min(cut,text.length-i);
+  }
+  return {text:text.slice(0,cut),done};
+}
+
 class Transformer {
   constructor(vocab, values, rng = Math.random, config = CONFIG) {
     this.config = config;
@@ -189,31 +224,25 @@ class Transformer {
 
   dispose() { Object.values(this.weights).forEach(v => v.dispose()); }
 
-  generate(prompt,count,temperature,rng = Math.random,topK = 0,onToken=null) {
+  generate(prompt,count,temperature,rng = Math.random,topK = 0,onToken=null,options={}) {
     const tokens = Array.from(encode(prompt,this.vocab,this.merges));
     if (!tokens.length) throw Error("Enter a prompt to start generation.");
     let result = prompt;
+    const stops=options.stops || [];
+    if (options.sampleSeed>=0) rng=randomSource(options.sampleSeed);
     for (let i=0; i<count; i++) {
       const window = tokens.slice(-this.config.context);
       const logits = tf.tidy(() => this.forward(tf.tensor2d(window,[1,window.length],"int32"))
         .slice([0,window.length-1,1],[1,1,this.vocab.length]).dataSync());
-      let id = logits.indexOf(Math.max(...logits));
-      if (temperature > 0) {
-        const peak = logits[id];
-        const probs = logits.map(n => Math.exp((n-peak)/temperature));
-        if (topK > 0 && topK < logits.length) {
-          const ranked = Array.from(logits.keys()).sort((a,b) => logits[b]-logits[a]);
-          for (const excluded of ranked.slice(topK)) probs[excluded] = 0;
-        }
-        let draw = rng()*probs.reduce((sum,n) => sum+n,0);
-        for (let j=0; j<probs.length; j++) { draw -= probs[j]; if (draw < 0) { id=j; break; } }
-      }
-      tokens.push(id+1); result += this.vocab[id];
+      const {id,chance}=sampleToken(logits,window,rng,temperature,topK,options);
+      tokens.push(id+1);result+=this.vocab[id];
+      const visible=stopBoundary(result.slice(prompt.length),stops,i===count-1);
+      if (visible.done) return prompt+visible.text;
       if (onToken) {
         const peak=Math.max(...logits);
         const raw=Array.from(logits,n=>Math.exp(n-peak));
         const sum=raw.reduce((a,b)=>a+b,0);
-        onToken({index:i+1,result,token:this.vocab[id],probability:raw[id]/sum});
+        onToken({index:i+1,result:prompt+visible.text,token:this.vocab[id],probability:raw[id]/sum,chance});
       }
     }
     return result;

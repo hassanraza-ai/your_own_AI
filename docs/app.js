@@ -42,13 +42,15 @@ let baseVocabulary=0;
 function previewCost(values) {
   const mean=el("kind").value==="mean";
   const subwords=el("tokenizer").value==="bpe";
-  const vocab=Math.min(2048,baseVocabulary+(subwords?values.merges:0));
+  const vocab=Math.min(VOCAB_LIMIT,baseVocabulary+(subwords?values.merges:0));
   const preview=el("modelCost"),flow=el("designFlow");
   flow.textContent=(subwords?"BPE":"Characters")+" → "+values.width+" features → "+values.layers+" × "+
     (mean?"mean":values.heads+" heads")+" → "+values.width*values.expansion+" hidden → "+vocab+" outputs";
   if (!Number.isFinite(vocab)) {preview.textContent="Check the BPE budget.";return;}
   if (!baseVocabulary) {preview.textContent="Add training text to estimate the cost.";return;}
-  if (baseVocabulary>2048) {preview.textContent="Too many symbols. Limit the training vocabulary to 2,048.";return;}
+  if (baseVocabulary>VOCAB_LIMIT) {preview.textContent="Too many symbols. Limit the training vocabulary to 8,192.";return;}
+  try {checkBudget({...values,kind:mean?"mean":"attention"},vocab,values.batchSize);}
+  catch (err) {preview.textContent=err.message+" Estimate uses the full alphabet.";return;}
   const c=modelCost(values,vocab,mean);
   const mib=n=>(n/1048576).toFixed(2)+" MiB";
   const large=c.trainingBytes>128*1048576 || c.trainingBytes>(navigator.deviceMemory||8)*1073741824*0.1;
@@ -80,9 +82,13 @@ function initSettings() {
   custom.disabled = true;
   el("preset").add(custom);
   el("preset").onchange = () => {
+    if (el("preset").value==="lite") {
+      el("backend").value="cpu";el("tokenizer").value="char";el("kind").value="attention";el("heads").disabled=false;
+    }
     for (const [key,value] of Object.entries(presetValues(el("preset").value))) el(key).value = value;
     updatePlan();
   };
+  el("liteSetup").onclick=()=>{el("preset").value="lite";el("preset").onchange();};
   el("advanced").addEventListener("input",updatePlan);
   updatePlan();
 }
@@ -334,7 +340,7 @@ el("open").onclick=() => el("modelFile").click();
 el("modelFile").onchange=async e => {
   const file=e.target.files[0]; e.target.value="";
   if (!file) return;
-  if (file.size > 32*1024*1024) return notice("Choose a model JSON under 32 MiB.");
+  if (file.size > 64*1024*1024) return notice("Choose a model JSON under 64 MiB.");
   try {start({type:"load",json:await file.text()});} catch (err) {notice(err.message);}
 };
 function requestGeneration(prompt,settings) {

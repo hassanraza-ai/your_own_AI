@@ -200,7 +200,7 @@ async function train({text,settings,mode,kind,source,recovery,save,benchmark=fal
         }
       }
     }
-    return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),bestStep,validationLoss:best,unknown,
+    return {...bundle,weights,training:{...options,reason,backend:tf.getBackend(),datasetId:digest,bestStep,validationLoss:best,unknown,
       trainTokens:data.train.length,validationTokens:data.valid.length,history}};
   } finally {optimizer.dispose();model.dispose();}
 }

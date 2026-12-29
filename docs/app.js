@@ -108,7 +108,9 @@ function controls() {
   el("inspect").disabled=!modelWorker || busy;
   el("generate").disabled = !modelWorker || busy;
   el("download").disabled = !model;
+  el("benchmark").disabled=busy;
   el("cancel").hidden = !job;
+  if (!job) el("runActions").hidden=true;
 }
 function draw() {
   const ctx = el("chart").getContext("2d");
@@ -137,6 +139,9 @@ function start(data) {
   if (busy) return;
   const worker = new Worker("worker.js");
   globalThis.studioMeter?.reset();
+  el("runActions").hidden=data.type!=="train" || data.tutorial;
+  el("pauseRun").textContent="Pause";
+  el("pauseRun").disabled=false;
   job = worker; busy = true; controls();
   el("notice").hidden=true;
   el("status").textContent=data.type === "load" ? "Reading model…" : "Preparing dataset…";
@@ -147,6 +152,12 @@ function start(data) {
   worker.onmessage = ({data:m}) => {
     globalThis.studioMeter?.update(m,data);
     if (m.type === "error") return failure(m.message);
+    if (m.type==="paused" || m.type==="continued") {
+      const paused=m.type==="paused";
+      el("pauseRun").disabled=false;
+      el("pauseRun").textContent=paused?"Continue":"Pause";
+      el("status").textContent=paused?"Paused":"Training";
+    }
     if (m.type==="warning") notice(m.message);
     if (m.type==="fallback") {points=[]; notice("WebGPU unavailable. Using CPU.");}
     if (m.type==="checkpoint") {
@@ -173,7 +184,8 @@ function start(data) {
     if (m.type === "model") {
       modelWorker?.terminate();
       modelWorker=worker; model=m.bundle; job=undefined; busy=false; controls();
-      el("status").textContent=data.type==="load" ? "Imported model ready" : "Model ready";
+      const reason=model.training?.reason;
+      el("status").textContent=data.type==="load" ? "Imported model ready" : reason && reason!=="complete" ? "Model ready · "+reason : "Model ready";
       resetConversation(); buildNetwork();
       if (data.tutorial) lesson(2,"2 / 3 · Training finished. Start with “red ” and predict 24 tokens at temperature zero.","Generate a sample →");
       else if (tutorial) lesson(0,"A new model is active. Start again to try the guided experiment.","Restart tutorial →");
@@ -265,6 +277,31 @@ el("forget").onclick=async ()=>{
   if (!confirm("Delete the latest training checkpoint?")) return;
   try {await localRecord("delete","latest"); el("recoveryInfo").textContent="Recovery cleared.";}
   catch {notice("Cannot clear recovery storage.");}
+};
+el("pauseRun").onclick=()=>{
+  if (!job) return;
+  el("pauseRun").disabled=true;
+  job.postMessage({type:"control",action:el("pauseRun").textContent==="Pause"?"pause":"continue"});
+};
+el("saveRun").onclick=()=>job?.postMessage({type:"control",action:"save"});
+el("stopRun").onclick=()=>job?.postMessage({type:"control",action:"stop"});
+el("benchmark").onclick=()=>{
+  if (busy) return;
+  const settings=validatedControls(TRAIN_KEYS);
+  if (!settings) return;
+  const worker=new Worker("worker.js");
+  job=worker; busy=true; controls();
+  const result=el("benchmarkResult");
+  result.textContent="Timing five updates…";
+  worker.onerror=()=>{cleanJob();result.textContent="Benchmark failed.";};
+  worker.onmessage=({data:m})=>{
+    if (m.type==="error") {cleanJob();result.textContent=m.message;}
+    if (m.type==="benchmark") {
+      cleanJob();
+      result.textContent=m.device.toUpperCase()+" · "+m.rate.toFixed(2)+" steps/s · about "+Math.ceil(settings.steps/m.rate)+" s for "+settings.steps+" steps. Short sample, actual time varies.";
+    }
+  };
+  worker.postMessage({...trainingRequest(settings),settings:{...settings,patience:0,seconds:0},save:false,benchmark:true});
 };
 el("cancel").onclick=() => {cleanJob(); el("status").textContent=model ? "Canceled · previous model ready" : "Canceled";};
 el("open").onclick=() => el("modelFile").click();

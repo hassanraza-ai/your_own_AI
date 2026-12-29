@@ -108,7 +108,8 @@ class Transformer {
         for (const norm of ["a","f"]) {
           add(i+norm+"Gain",[d],"one"); add(i+norm+"Bias",[d],"zero");
         }
-        add(i+"qkv",[d,3*d]); add(i+"out",[d,d]);
+        if (config.kind!=="mean") add(i+"qkv",[d,3*d]);
+        add(i+"out",[d,d]);
         add(i+"up",[d,expansion*d]); add(i+"down",[expansion*d,d]);
       }
       add("gain",[d],"one"); add("bias",[d],"zero"); add("readout",[d,this.size]);
@@ -129,6 +130,11 @@ class Transformer {
     const mask = tf.tensor2d(Float32Array.from({length:t*t},(_,i) => i%t > Math.floor(i/t) ? -1e9 : 0),[t,t]);
     for (let i=0; i<layers; i++) {
       const a = norm(x,w[i+"aGain"],w[i+"aBias"]);
+      let joined;
+      if (this.config.kind==="mean") {
+        const average=tf.softmax(mask).expandDims(0).tile([b,1,1]);
+        joined=tf.matMul(average,a);
+      } else {
       const [q,k,v] = tf.split(project(a,w[i+"qkv"]),3,-1).map(
         z => z.reshape([b,t,h,d/h]).transpose([0,2,1,3]));
       const attn = tf.softmax(tf.matMul(q,k,false,true).mul(1/Math.sqrt(d/h)).add(mask));
@@ -136,7 +142,8 @@ class Transformer {
         const n=Math.min(t,16);
         view.matrix=attn.slice([0,view.head,t-n,t-n],[1,1,n,n]).reshape([n,n]).arraySync();
       }
-      const joined = tf.matMul(attn,v).transpose([0,2,1,3]).reshape([b,t,d]);
+      joined = tf.matMul(attn,v).transpose([0,2,1,3]).reshape([b,t,d]);
+      }
       x = x.add(project(joined,w[i+"out"]));
       const f = norm(x,w[i+"fGain"],w[i+"fBias"]);
       x = x.add(project(project(f,w[i+"up"]).relu(),w[i+"down"]));
@@ -211,6 +218,11 @@ function restore(bundle) {
       || new Set(bundle.vocab).size !== bundle.vocab.length || !bundle.weights || typeof bundle.weights !== "object")
     throw Error("Choose a model JSON exported by this studio.");
   const config = {...checkedValues(ARCH_KEYS,bundle.config), expansion:CONFIG.expansion};
+  if (bundle.config.kind!==undefined) {
+    if (bundle.config.kind!=="mean" || config.heads!==1 || bundle.format!==SUBWORD_FORMAT)
+      throw Error("Unsupported architecture.");
+    config.kind="mean";
+  }
   const model=new Transformer(bundle.vocab,bundle.weights,Math.random,config);
   model.merges=merges;
   return model;

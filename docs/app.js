@@ -86,6 +86,7 @@ function controls() {
   el("head").disabled=busy || model?.config.kind==="mean";
   el("tune").disabled=el("saveModel").disabled=!model || busy;
   el("send").disabled=!modelWorker || busy;
+  el("prompt").disabled=busy;
   el("inspect").disabled=!modelWorker || busy;
   el("generate").disabled = !modelWorker || busy;
   el("download").disabled = !model;
@@ -170,7 +171,7 @@ function start(data) {
         el("progressText").textContent="Checkpoint · step "+meta.bestStep;
         el("val").textContent=meta.validationLoss.toFixed(3);
       } else el("progressText").textContent="Ready";
-      el("bar").value=100; el("output").hidden=true;
+      el("bar").value=100; el("output").hidden=el("tokenInfo").hidden=true;
       modelWorker.onerror = () => {
         modelWorker.terminate(); modelWorker=undefined; busy=false; controls();
         el("generate").disabled=true;
@@ -178,6 +179,11 @@ function start(data) {
       };
     }
     if (m.type==="inspection") {busy=false;controls();showInspection(m);}
+    if (m.type==="token" && !chatPrefix) {
+      el("output").textContent=m.text; el("output").hidden=false;
+      el("tokenInfo").hidden=false;
+      el("tokenInfo").textContent="Token "+m.index+" · "+JSON.stringify(m.token)+" · "+(100*m.probability).toFixed(2)+"% before sampling controls";
+    }
     if (m.type === "generated") {
       busy=false; controls();
       if (chatPrefix) {
@@ -273,7 +279,13 @@ function buildNetwork() {
   const {layers,heads,width}=model.config;
   const flow=el("network");
   flow.replaceChildren("Tokens → "+width+" features → ");
+  const mean=model.config.kind==="mean";
+  el("head").hidden=el("headLabel").hidden=mean;
+  el("inspectHint").textContent=mean
+    ? "Each block averages visible positions equally. Inspect the next token distribution below."
+    : "Enter a prompt above, then choose a decoder block and head to inspect its attention.";
   for (let i=0;i<layers;i++) {
+    if (mean) {flow.append("Mean "+(i+1)+" → ");continue;}
     const button=document.createElement("button");
     button.textContent="Block "+(i+1);
     button.setAttribute("aria-pressed",String(i===0));
@@ -285,7 +297,7 @@ function buildNetwork() {
     };
     flow.append(button);
   }
-  flow.append(" → "+model.vocab.length+" outputs");
+  flow.append((mean?"":" → ")+model.vocab.length+" outputs");
   el("head").disabled=model.config.kind==="mean";
   el("head").replaceChildren();
   for (let i=0;i<heads;i++) el("head").add(new Option(i+1,i));

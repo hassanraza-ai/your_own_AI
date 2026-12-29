@@ -1,0 +1,37 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const vm=require("node:vm");
+const tf=require("../docs/vendor/tf.min.js");
+const code=["settings","engine","worker"].map(k=>fs.readFileSync(require.resolve("../docs/"+k+".js"),"utf8")).join("\n");
+const api=vm.runInNewContext(code+"\n;({train,prepare,presetValues,checkBudget,restore,packFloats,unpackFloats,checkedValues,TRAIN_KEYS})",
+  {tf,atob,btoa,performance,TextEncoder,TextDecoder,Int32Array,Float32Array,self:{},importScripts(){},postMessage(){}});
+test("Lite and extended capacity stay within distinct budgets",()=>{
+  const lite=api.presetValues("lite");
+  assert.equal(lite.batchSize,1);
+  assert.equal(lite.workload,0);
+  assert(api.checkBudget(lite,32).parameters<5000);
+  const big={...lite,width:256,layers:10,expansion:4};
+  assert.equal(api.checkBudget(big,4145).parameters,9999872);
+  assert.throws(()=>api.checkBudget(big,4146),/10 million/);
+  assert.throws(()=>api.checkBudget({...big,context:2048},100),/working set/);
+  for (const context of [512,1024,2048]) {
+    const config=api.checkedValues(api.TRAIN_KEYS,{...lite,context});
+    assert(api.checkBudget(config,30).trainingBytes<256*1048576);
+    assert(api.prepare("abc ".repeat(6000),10,context).valid.length>context);
+  }
+  const chars=Array.from({length:8192},(_,i)=>String.fromCodePoint(0x4e00+i)).join("");
+  assert.equal(api.prepare(chars.repeat(2)).vocab.length,8192);
+});
+test("packed weights preserve floats and reject truncated data",()=>{
+  const v=new Float32Array([1,-3,0,0.55]);
+  assert.deepEqual([...api.unpackFloats(api.packFloats(v),4)],[...v]);
+  assert.throws(()=>api.unpackFloats({f32:"AAAA"},4),/weights/);
+});
+test("million parameter CPU update and portable checkpoint",{skip:process.env.YOAI_SCALE!=="1"},async()=>{
+  const settings={...api.presetValues("scale"),context:8,steps:10};
+  const b=await api.train({text:"abcde ".repeat(150),settings});
+  assert(b.training.history.at(-1).parameters>1e6);
+  const m=api.restore(JSON.parse(JSON.stringify(b)));
+  assert.equal(m.generate("a",4,0).length,5);m.dispose();
+});

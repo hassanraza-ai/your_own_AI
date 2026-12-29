@@ -59,3 +59,19 @@ A control message has type control and action pause, continue, stop or save. Com
 ### Desktop path
 
 scripts/desktop.py serves allowlisted paths on 127.0.0.1. Each process generates a new session key included in the local HTML. The sample endpoint checks the Host header and session key and returns CPU percentage over 150 ms plus virtual memory total, available and percent from psutil. The page polls every two seconds while visible. No service worker or analytics is loaded by the launcher. Run python3 tests/desktop.py with psutil installed. Use a dedicated port, close the server after use and avoid forwarding the port.
+
+### Maximum supported configuration
+
+The current ceiling is **849,792 trainable parameters** for the attention decoder. Select context 128, width 96, four blocks, four heads, expansion 4, learned positions and independent output weights. Use a training vocabulary of 2,048 plus the reserved unknown ID. Fewer symbols mean fewer parameters. The number of heads changes attention memory without changing the parameter count at fixed width. The activation guard accepts batch 1 or 2 at these settings with four heads. Batch 4 exceeds the guard.
+
+| Component | Parameters |
+| --- | ---: |
+| Token and output matrices, 2 × 2,049 × 96 | 393,408 |
+| Position matrix, 128 × 96 | 12,288 |
+| Four blocks including norms, 4 × (12 × 96² + 4 × 96) | 443,904 |
+| Final normalization | 192 |
+| **Total** | **849,792** |
+
+Float32 weights occupy 3,399,168 bytes (3.24 MiB). A portable JSON file is larger. Optimizer state, activations, snapshots and browser overhead require additional memory. The input ceiling is 8 MiB of UTF-8 text per run. Training can process up to 2,000 optimizer steps per run, and fine-tuning starts a fresh optimizer. At the maximum sequence length the model sees only 128 tokens at once.
+
+To exercise the ceiling, run `YOAI_MAX=1 node --test tests/examples.cjs` on a POSIX shell. This uses an artificial alphabet of 2,048 symbols and a batch size of one. It checks capacity and numerical stability for ten steps. It provides no evidence of language quality.

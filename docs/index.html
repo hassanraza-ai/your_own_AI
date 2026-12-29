@@ -36,14 +36,14 @@
 <section><div class="cardhead"><div><p class="eyebrow">Inference</p><h2>Try your model</h2></div><button id="download" class="link" disabled>Download model ↓</button></div>
 <p class="hint" id="activeSpec" hidden></p><label for="prompt">Prompt</label><textarea id="prompt" rows="2" placeholder="Write a few words from your corpus…"></textarea>
 <div class="genhead"><h3>Generation settings</h3><a class="help" href="wiki.html#sampling" target="_blank" rel="noopener">Sampling guide ↗</a></div>
-<fieldset id="samplingFields" class="fields"></fieldset><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre>
+<fieldset id="samplingFields" class="fields"></fieldset><div class="controls actions"><button id="generate" class="secondary" disabled>Generate →</button></div><pre id="output" hidden></pre><p class="hint" id="tokenInfo" hidden></p>
 <details><summary>Conversation playground</summary>
 <p class="hint">A small text predictor can invent answers. Try a dialogue dataset. Only the last context window affects each reply.</p>
 <pre id="messages" role="log" hidden></pre><label for="chat">Your message</label><textarea rows="2" maxlength="1000" id="chat"></textarea>
 <div class="controls"><button class="secondary" id="send" disabled>Send</button><button class="link" id="reset">Reset chat</button></div></details>
 <details id="lens" hidden><summary>Explore the network</summary>
-<p class="hint">Enter a prompt above, then choose a decoder block and head. Each block combines earlier tokens before predicting what comes next.</p>
-<div id="network" class="flow"></div><div class="controls"><label for="head">Attention head</label><select id="head"></select><button class="secondary" id="inspect">Inspect prompt</button></div>
+<p id="inspectHint" class="hint">Enter a prompt above, then choose a decoder block and head. Each block combines earlier tokens before predicting what comes next.</p>
+<div id="network" class="flow"></div><div class="controls"><label for="head" id="headLabel">Attention head</label><select id="head"></select><button class="secondary" id="inspect">Inspect prompt</button></div>
 <div id="inspection" hidden><h3>Next token</h3><p class="hint">Top six probabilities before temperature and top-k filtering. Unknown tokens are excluded.</p>
 <div id="odds"></div><div id="attention"><h3>Attention</h3><p class="hint">Rows read from columns. Darker cells carry more weight. Showing up to the last 16 tokens. Scroll for earlier columns.</p><div class="scroll" tabindex="0"><table id="heat"></table></div></div></div>
 </details></section>

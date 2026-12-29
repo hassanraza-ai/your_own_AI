@@ -1,10 +1,13 @@
 "use strict";
 const el = id => document.getElementById(id);
-const sample = `The night train stopped at the river. From the last carriage, Mara could see a line of lanterns moving along the bank. Each light belonged to a boat, and each boat carried a letter for someone in the city.
+const originalStory = `The night train stopped at the river. From the last carriage, Mara could see a line of lanterns moving along the bank. Each light belonged to a boat, and each boat carried a letter for someone in the city.
 At first light she walked down to the landing. A ferryman in a green coat was tying his rope to a post. "Do you have a letter for me?" she asked. He looked at the river before he answered.
 "The river carries what we give it," he said. "Take a lamp and wait."
 All morning the boats came in. A baker received a map. A teacher received a leaf folded in paper. A child received a blue stone still cold from the water. When the last boat reached the landing, Mara found a letter in her own handwriting.
 She sat on the steps with the lamp beside her. Above the river the night train crossed the bridge, its windows bright against the trees. She opened the letter and began to read.\n`;
+// Two repeated lines give the small character model many examples of each transition.
+const sample = "The night train stops at the river.\nA red boat waits by the bridge.\n".repeat(24);
+const samplePrompt = "The night train ";
 let modelWorker, job, model, busy = false, points = [], noticeTimer;
 function addFields(container, keys) {
   for (const key of keys) {
@@ -101,7 +104,7 @@ function notice(message) {
 }
 function controls() {
   for (const id of ["open","file","train","settingsPanel","samplingFields","corpus","example"]) el(id).disabled = busy;
-  for (const id of ["loadItem","dialogue","patterns","clean","reset","chat"]) el(id).disabled=busy;
+  for (const id of ["loadItem","dialogue","patterns","story","clean","reset","chat"]) el(id).disabled=busy;
   el("head").disabled=busy || model?.config.kind==="mean";
   el("tune").disabled=el("saveModel").disabled=!model || busy;
   el("send").disabled=!modelWorker || busy;
@@ -246,6 +249,10 @@ function count(allowUndo=false) {
   if (allowUndo!==true) previousText=null;
   el("undo").disabled=previousText===null || busy;
   const text=el("corpus").value;
+  el("sampleHelp").hidden=text!==sample && text!==originalStory;
+  el("sampleHelp").textContent=text===sample
+    ? "Pattern demo · Two lines repeat 24 times. Start training, then select Generate in Try your model. The prompt “The night train ” is ready. High accuracy here shows memorization."
+    : text===originalStory ? "Challenge · This short story contains many unique phrases. A tiny character model may produce broken words even when training loss falls." : "";
   let chars=0,lines=1;
   for (const c of text) {chars++; if (c==="\n") lines++;}
   baseVocabulary=new Set(text).size; previewCost(readValues(TRAIN_KEYS));

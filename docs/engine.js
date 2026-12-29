@@ -13,6 +13,7 @@ function randomSource(seed) {
   return next;
 }
 
+const STUDIO_FORMAT="your-own-ai.transformer.v3";
 const SUBWORD_FORMAT = "your-own-ai.transformer.v2";
 
 // Each merge references earlier token IDs only. Zero is always unknown.
@@ -33,7 +34,7 @@ function encode(text,vocab,merges=[]) {
   return ids;
 }
 
-function prepare(text, validationPercent = FIELDS.validationPercent.default, context = CONFIG.context, mode="char", source=null) {
+function prepare(text, validationPercent = FIELDS.validationPercent.default, context = CONFIG.context, mode="char", source=null, budget=32) {
   if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) throw Error("Choose a corpus under 8 MiB.");
   const chars=text.replace(/\r\n?/g,"\n");
   let length=0;
@@ -51,7 +52,7 @@ function prepare(text, validationPercent = FIELDS.validationPercent.default, con
     // Fit on a bounded training prefix, then apply to the whole partition.
     let prefix=train.slice(0,65536);
     const known=new Set(vocab);
-    while (vocab.length<2048 && merges.length<32) {
+    while (vocab.length<2048 && merges.length<budget) {
       const counts=new Map();
       let best=2, pair;
       for (let i=1;i<prefix.length;i++) {
@@ -97,13 +98,13 @@ class Transformer {
         if (data) t = tf.tensor(data, shape);
         else if (init === "one") t = tf.ones(shape);
         else if (init === "zero") t = tf.zeros(shape);
-        else t = tf.randomNormal(shape, 0, 0.04, "float32", Math.floor(rng()*1e8));
+        else t = tf.randomNormal(shape, 0, config.initialization ? Math.sqrt(2/(shape[0]+shape[1])) : 0.04, "float32", Math.floor(rng()*1e8));
         return tf.variable(t, true, scope + "/" + name);
       });
     };
     const {width:d,context:t,layers,expansion} = this.config;
     try {
-      add("tokens",[this.size,d]); add("positions",[t,d]);
+      add("tokens",[this.size,d]); if (!config.position) add("positions",[t,d]);
       for (let i=0; i<layers; i++) {
         for (const norm of ["a","f"]) {
           add(i+norm+"Gain",[d],"one"); add(i+norm+"Bias",[d],"zero");
@@ -112,21 +113,26 @@ class Transformer {
         add(i+"out",[d,d]);
         add(i+"up",[d,expansion*d]); add(i+"down",[expansion*d,d]);
       }
-      add("gain",[d],"one"); add("bias",[d],"zero"); add("readout",[d,this.size]);
+      add("gain",[d],"one"); add("bias",[d],"zero"); if (!config.tied) add("readout",[d,this.size]);
       if (values && Object.keys(values).length !== Object.keys(this.weights).length) throw Error("Unexpected model weights.");
     } catch (error) { this.dispose(); throw error; }
   }
 
-  forward(tokens,view=null) {
+  forward(tokens,view=null,training=null) {
     const w = this.weights;
     const [b,t] = tokens.shape;
     const {width:d,heads:h,layers} = this.config;
     const project = (x,m) => x.reshape([-1,m.shape[0]]).matMul(m).reshape([b,t,m.shape[1]]);
     const norm = (x,gain,bias) => {
+      if (this.config.normalization) return x.mul(x.square().mean(-1,true).add(1e-5).rsqrt()).mul(gain).add(bias);
       const {mean,variance} = tf.moments(x,-1,true);
       return x.sub(mean).mul(variance.add(1e-5).rsqrt()).mul(gain).add(bias);
     };
-    let x = tf.gather(w.tokens,tokens).add(w.positions.slice([0,0],[t,d]));
+    const positions=this.config.position ? tf.tensor2d(Float32Array.from({length:t*d},(_,i)=>{
+      const angle=Math.floor(i/d)/Math.pow(10000,2*Math.floor((i%d)/2)/d);
+      return i%2 ? Math.cos(angle) : Math.sin(angle);
+    }),[t,d]) : w.positions.slice([0,0],[t,d]);
+    let x=tf.gather(w.tokens,tokens).add(positions);
     const mask = tf.tensor2d(Float32Array.from({length:t*t},(_,i) => i%t > Math.floor(i/t) ? -1e9 : 0),[t,t]);
     for (let i=0; i<layers; i++) {
       const a = norm(x,w[i+"aGain"],w[i+"aBias"]);
@@ -146,9 +152,13 @@ class Transformer {
       }
       x = x.add(project(joined,w[i+"out"]));
       const f = norm(x,w[i+"fGain"],w[i+"fBias"]);
-      x = x.add(project(project(f,w[i+"up"]).relu(),w[i+"down"]));
+      const z=project(f,w[i+"up"]);
+      let hidden=this.config.activation===1 ? z.mul(0.5).mul(tf.erf(z.div(Math.SQRT2)).add(1))
+        : this.config.activation===2 ? z.mul(z.sigmoid()) : z.relu();
+      if (training?.dropout) hidden=tf.dropout(hidden,training.dropout,undefined,1+Math.floor(training.rng()*1e8));
+      x=x.add(project(hidden,w[i+"down"]));
     }
-    return project(norm(x,w.gain,w.bias),w.readout);
+    return project(norm(x,w.gain,w.bias),this.config.tied?w.tokens.transpose():w.readout);
   }
 
   inspect(prompt,layer=0,head=0) {
@@ -167,11 +177,11 @@ class Transformer {
     return Object.fromEntries(Object.entries(this.weights).map(([k,v]) => [k,Array.from(v.dataSync())]));
   }
 
-  loss(data, offsets, evaluate=false) {
+  loss(data, offsets, evaluate=false, training=null) {
     const t = this.config.context;
     const read = delta => tf.tensor2d(Int32Array.from({length:offsets.length*t},
       (_,i) => data[offsets[Math.floor(i/t)] + i%t + delta]),[offsets.length,t],"int32");
-    const logits = this.forward(read(0)).reshape([-1,this.size]);
+    const logits = this.forward(read(0),null,training).reshape([-1,this.size]);
     const targets=read(1).flatten();
     const loss=tf.losses.softmaxCrossEntropy(tf.oneHot(targets,this.size),logits);
     return evaluate ? tf.stack([loss,logits.argMax(1).equal(targets).toFloat().mean()]) : loss;
@@ -211,8 +221,9 @@ class Transformer {
 }
 
 function restore(bundle) {
-  const merges = bundle?.format===SUBWORD_FORMAT ? bundle.merges : [];
-  if (![FORMAT,SUBWORD_FORMAT].includes(bundle?.format) || !Array.isArray(merges) || merges.length>32 || bundle.config?.expansion !== CONFIG.expansion
+  const modern=bundle?.format===STUDIO_FORMAT;
+  const merges = modern || bundle?.format===SUBWORD_FORMAT ? bundle.merges : [];
+  if (![FORMAT,SUBWORD_FORMAT,STUDIO_FORMAT].includes(bundle?.format) || !Array.isArray(merges) || merges.length>(modern?128:32) || (!modern && bundle.config?.expansion !== CONFIG.expansion)
       || !Array.isArray(bundle.vocab) || bundle.vocab.length < 2 || bundle.vocab.length > 2048
       || bundle.vocab.length-merges.length<2
       || !bundle.vocab.every((c,i) => {
@@ -226,8 +237,9 @@ function restore(bundle) {
       || new Set(bundle.vocab).size !== bundle.vocab.length || !bundle.weights || typeof bundle.weights !== "object")
     throw Error("Choose a model JSON exported by this studio.");
   const config = {...checkedValues(ARCH_KEYS,bundle.config), expansion:CONFIG.expansion};
+  if (modern) Object.assign(config,checkedValues(DESIGN_KEYS,bundle.config));
   if (bundle.config.kind!==undefined) {
-    if (bundle.config.kind!=="mean" || config.heads!==1 || bundle.format!==SUBWORD_FORMAT)
+    if (bundle.config.kind!=="mean" || config.heads!==1 || (!modern && bundle.format!==SUBWORD_FORMAT))
       throw Error("Unsupported architecture.");
     config.kind="mean";
   }

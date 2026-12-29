@@ -165,3 +165,134 @@ function mountDocuments() {
   };
 }
 if (typeof document!=="undefined") mountDocuments();
+
+
+// Multinomial naive Bayes. The deterministic final fifth of each label is held out.
+const CLASS_FORMAT="your-own-ai.naive-bayes.v1";
+const classExample=[
+  "Billing | card payment failed","Billing | card payment declined","Billing | refund my payment",
+  "Billing | card charge issue","Billing | payment refund request",
+  "Account | reset password please","Account | login password error","Account | cannot login",
+  "Account | reset account password","Account | login reset request",
+  "Shipping | track parcel","Shipping | delivery delay","Shipping | track delivery",
+  "Shipping | parcel arrived late","Shipping | parcel delivery request"
+].join("\n");
+function trainClassifier(text) {
+  if (typeof text!=="string" || text.length>200000) throw Error("Use at most 200,000 characters.");
+  const groups=new Map();
+  for (const [i,line] of text.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const split=line.indexOf("|"),label=line.slice(0,split).trim(),sample=line.slice(split+1).trim();
+    if (split<1 || !label || label.length>48 || !termList(sample).length)
+      throw Error("Line "+(i+1)+" needs Label | example text.");
+    if (!groups.has(label)) groups.set(label,[]);
+    groups.get(label).push(sample);
+  }
+  if (groups.size<2 || groups.size>32) throw Error("Use 2 to 32 labels.");
+  const labels=[],holdout=[];
+  for (const [label,samples] of groups) {
+    if (samples.length<3) throw Error("Give "+label+" at least three examples.");
+    const cut=samples.length-Math.ceil(samples.length/5);
+    const tokens=samples.slice(0,cut).flatMap(termList);
+    labels.push({label,documents:cut,terms:[...histogram(tokens)]});
+    for (const sample of samples.slice(cut)) holdout.push({label,sample});
+  }
+  const classifier=readClassifier({format:CLASS_FORMAT,labels});
+  const errors=[];
+  for (const row of holdout) {
+    const found=classify(classifier,row.sample);
+    if (found.label!==row.label) errors.push({...row,prediction:found.label??"No match"});
+  }
+  return {classifier,accuracy:(holdout.length-errors.length)/holdout.length,count:holdout.length,errors};
+}
+
+function readClassifier(raw) {
+  const fail=()=>{throw Error("Invalid Studio classifier file.");};
+  if (raw?.format!==CLASS_FORMAT || !Array.isArray(raw.labels) || raw.labels.length<2 || raw.labels.length>32) fail();
+  const names=new Set(),vocab=new Set(),rows=[];
+  let documents=0,entries=0;
+  for (const row of raw.labels) {
+    if (!row || typeof row.label!=="string" || !row.label.trim() || row.label.length>48 ||
+        names.has(row.label) || !Number.isInteger(row.documents) || row.documents<1 || row.documents>100000 ||
+        !Array.isArray(row.terms) || !row.terms.length) fail();
+    names.add(row.label);documents+=row.documents;
+    let total=0;
+    const counts=new Map();
+    for (const pair of row.terms) {
+      if (!Array.isArray(pair) || pair.length!==2) fail();
+      const [word,count]=pair;
+      if (typeof word!=="string" || !word || word.length>256 || counts.has(word) ||
+          !Number.isInteger(count) || count<1 || count>200000 || ++entries>50000) fail();
+      vocab.add(word);counts.set(word,count);total+=count;
+    }
+    rows.push({label:row.label,documents:row.documents,counts,total});
+  }
+  const data={format:CLASS_FORMAT,labels:rows.map(r=>({label:r.label,documents:r.documents,terms:[...r.counts]}))};
+  return {data,rows,documents,vocab};
+}
+
+function classify(model,text) {
+  const words=termList(text).filter(w=>model.vocab.has(w));
+  if (!words.length) return {label:null,scores:[]};
+  const scores=model.rows.map(row=>{
+    let log=Math.log(row.documents/model.documents);
+    for (const word of words) log+=Math.log(((row.counts.get(word)||0)+1)/(row.total+model.vocab.size));
+    return {label:row.label,log};
+  }).sort((a,b)=>b.log-a.log);
+  const sum=scores.reduce((n,r)=>n+Math.exp(r.log-scores[0].log),0);
+  for (const r of scores) r.score=Math.exp(r.log-scores[0].log)/sum;
+  return {label:Math.abs(scores[0].log-scores[1].log)<1e-10?null:scores[0].label,scores};
+}
+
+function mountClassifier() {
+  let activeClassifier;
+  const clear=()=>{
+    el("prediction").textContent=el("classScores").textContent="";
+    el("exportClass").disabled=el("classify").disabled=!activeClassifier;
+  };
+  const describe=()=>{
+    const c=activeClassifier;
+    return c.rows.length+" classes · "+c.documents+" training rows · "+c.vocab.size+" terms";
+  };
+  el("classSample").onclick=()=>{
+    if (el("labeled").value && !confirm("Replace labeled examples?")) return;
+    el("labeled").value=classExample; el("unlabeled").value="track my parcel";
+    el("fitClass").click();el("classify").click();
+  };
+  el("fitClass").onclick=()=>{
+    try {
+      const run=trainClassifier(el("labeled").value);
+      activeClassifier=run.classifier;clear();
+      el("classStats").textContent=describe()+" · "+(run.accuracy*100).toFixed(1)+"% on "+run.count+" held-out rows.";
+      el("classErrors").textContent=run.errors.slice(0,8).map(r=>r.sample+" · expected "+r.label+" · got "+r.prediction).join("\n");
+    } catch(error){notice(error.message);}
+  };
+  el("classify").onclick=()=>{
+    if (!activeClassifier) return;
+    const {label,scores}=classify(activeClassifier,el("unlabeled").value);
+    el("prediction").textContent=label ?? "No clear match. Try words from the training examples.";
+    el("classScores").textContent=scores.map(r=>r.label+" · "+(r.score*100).toFixed(1)+"%").join("\n");
+  };
+  el("unlabeled").oninput=clear;
+  el("exportClass").onclick=()=>{
+    if (!activeClassifier) return;
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(activeClassifier.data)],{type:"application/json"}));
+    a.download="studio-classifier.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  };
+  el("importClass").onchange=async event=>{
+    const file=event.target.files[0];event.target.value="";
+    if (!file) return;
+    try {
+      if (file.size>2*1024*1024) throw Error("Choose a classifier JSON under 2 MiB.");
+      activeClassifier=readClassifier(JSON.parse(await file.text()));clear();
+      el("classStats").textContent="Imported · "+describe();el("classErrors").textContent="";
+    } catch(error){notice(error.message);}
+  };
+  el("clearClass").onclick=()=>{
+    activeClassifier=null;clear();el("labeled").value=el("unlabeled").value="";
+    el("classStats").textContent=el("classErrors").textContent="";
+  };
+}
+if (typeof document!=="undefined") mountClassifier();
+

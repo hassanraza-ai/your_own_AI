@@ -178,13 +178,19 @@ async function train({text,file,settings,mode,kind,source,recovery,save,benchmar
       !recovery.weights)) throw Error("Incomplete recovery checkpoint.");
   const strategy=recovery ? recovery.strategy ?? "full" : source ? tuning : "full";
   if (!["full","last","head"].includes(strategy)) throw Error("Unknown tuning strategy.");
-  const prior=initial ? restore(initial) : null;
+  const prior=initial ? restore(initial,batchSize) : null;
   const config=prior?.config || checkedValues([...ARCH_KEYS,...DESIGN_KEYS],options);
   if (!prior && kind==="mean") Object.assign(config,{kind,heads:1});
   const {context,width,layers}=config;
   Object.assign(config,checkedValues(DESIGN_KEYS,{...defaultsFor(DESIGN_KEYS),...config}));
   Object.assign(options,config);
-  const data=stream || prepare(text,validationPercent,context,mode,prior,options.merges);
+  let data;
+  try {
+    data=stream || prepare(text,validationPercent,context,mode,prior,options.merges);
+  } catch (error) {
+    prior?.dispose();
+    throw error;
+  }
   const totalTokens=stream?.length ?? data.train.length;
   checkBudget(config,data.vocab.length,batchSize);
   const rng=randomSource(recovery?.random ?? seed);

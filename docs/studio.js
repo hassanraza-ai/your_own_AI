@@ -127,7 +127,9 @@ function setupStudio() {
     el("samples").replaceChildren();
     for (const item of summaries) {
       const sample=document.createElement("pre");
-      sample.textContent=item.name+"\nBefore · "+item.comparison.before+"\nBest · "+item.comparison.after;
+      sample.textContent=item.comparison
+        ? item.name+"\nBefore · "+item.comparison.before+"\nBest · "+item.comparison.after
+        : item.name+"\nAutomatic preview skipped to save memory. Load the run to generate a sample.";
       el("samples").append(sample);
     }
     for (const k of ["duplicate","restoreRun","csv","reportRun"]) el(k).disabled=!run;

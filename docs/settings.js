@@ -5,12 +5,12 @@ const FIELDS = {
   learningRate: {label:"Learning rate", min:0.0001, max:0.02, decimal:true, default:0.003},
   validationPercent: {label:"Validation share (%)", min:5, max:30, default:10},
   seed: {label:"Training seed", min:0, max:2147483647, default:42},
-  context: {label:"Context (characters)", choices:[8,16,24,32,48,64], default:24},
-  width: {label:"Embedding width", choices:[16,32,48,64], default:32},
+  context: {label:"Context (tokens)", choices:[8,16,24,32,48,64,96,128], default:24},
+  width: {label:"Embedding width", choices:[16,32,48,64,96], default:32},
   heads: {label:"Attention heads", choices:[1,2,4], default:2},
-  layers: {label:"Decoder blocks", choices:[1,2,3], default:2},
+  layers: {label:"Decoder blocks", choices:[1,2,3,4], default:2},
   temperature: {label:"Temperature", min:0, max:2, decimal:true, default:0.7},
-  count: {label:"New characters", min:1, max:512, default:96},
+  count: {label:"New tokens", min:1, max:512, default:96},
   topK: {label:"Top-k (0 = all)", min:0, max:2048, default:0}
 };
 const OPTIMIZER_KEYS = ["steps","batchSize","learningRate","validationPercent","seed"];

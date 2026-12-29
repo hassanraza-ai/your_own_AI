@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1] / "docs"
 ASSETS = {
     "index.html", "wiki.html", "style.css", "icon.svg", "manifest.webmanifest",
     "settings.js", "storage.js", "app.js", "workspace.js", "gallery.js",
-    "monitor.js", "studio.js", "worker.js", "engine.js", "vendor/tf.min.js",
+    "monitor.js", "studio.js", "tasks.js", "worker.js", "engine.js", "vendor/tf.min.js",
 }
 TYPES = {
     ".js": "text/javascript", ".html": "text/html", ".css": "text/css",
